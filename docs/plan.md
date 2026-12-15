@@ -40,11 +40,11 @@ Only what the mid-December milestone needs runs before Phase 2.
 
 Done when a DuckDB query returns, for any past moment in the collection window, every Kalshi market snapshot and order book the bot could have seen at that moment, and the leakage test passes. Met (2026-11-16, PR #26): full-history parse with an independent raw-envelope oracle; gaps are listed in the coverage ledger.
 
-## Phase 2: baselines and scoring (by mid-December 2026)
+## Phase 2: baselines and scoring (target mid-January 2027)
 
 Backfill NDFD MaxT and station history. Point extraction (PR #21) selects the CONUS grid and each station's cell; the first city is NYC (KNYC) after the KLAX check (2026-11-15). Baseline 1: bias-corrected NWS with a spread, using NWS forecasts from the AWS NDFD archive for both backfill and live. Baseline 2 (GEFS member counting) is deferred to January 2027 with Phase 3 (2026-11-13); the mid-December milestone needs only Baseline 1. Build `eval/scoring.py` (CRPS, per-bracket Brier, reliability diagrams) before any neural work.
 
-Done when there is a number for whether Baseline 1 beats market-implied probabilities on collected days. Milestone: mid-December 2026.
+Done when there is a number for whether Baseline 1 beats market-implied probabilities on collected days. Target: mid-January 2027 (moved 2026-12-15; the mid-December date was self-set, not an application deadline).
 
 ## Phase 3: neural post-processor (January to February 2027)
 
