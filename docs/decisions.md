@@ -84,6 +84,10 @@ One line per decision: date, decision, reason. Newest at the bottom. Append-only
 
 - 2026-12-15: NDFD backfill failures are always ledgered; the run exits 0 only when every failure is listed in config/ndfd_backfill_exceptions.csv (climate date, key, reason, evidence), which changes only through planning, and a listed exception that stops failing is reported as stale and fails the run. Otherwise two known permanent failures (2020-04-16, before the archive's first usable object; 2024-05-01, a period failing native-Fahrenheit reconstruction) would make every rerun exit 1 and hide new failures. Same pattern as config/settlement_exceptions.csv.
 
+- 2026-12-15: Refines the 2026-11-12 labels policy for training. Forecast errors use IEM's CLI high on every day; Kalshi's settled result is used only to score against the market. Kalshi settlements became available to this system in November 2026, so a point-in-time backtest cannot see them earlier, and mixing two label sources inside one error history would add a source change to the errors. The two sources agree on 628 of 629 exact maxima in the TWC period.
+- 2026-12-15: IEM CLI highs use available_at = product issue time + 24 hours. The issue time belongs to the latest issuance IEM stores, so a revised value is never visible before its revision; the 24 hours covers dissemination and ingest delay we did not measure and costs Baseline 1 one day of training data. A high is a label only when its product was issued after the climate day ended, because IEM sometimes stores a same-day preliminary report.
+- 2026-12-15: ASOS station history is not backfilled in Phase 2. Baseline 1 needs only NDFD MaxT and CLI highs. Revisit for Phase 3 features.
+
 ## Open (answer during the spike)
 
 - Settlement value: how TWC's reported maximum relates to the NWS CLI value, and when KX* series switched: answered 2026-11-12 (refines 2026-11-07).

@@ -30,6 +30,7 @@ import google_crc32c
 import zstandard
 
 from kwb.schemas import (
+    ClimateHigh,
     Envelope,
     MarketSnapshot,
     NWSForecast,
@@ -38,6 +39,8 @@ from kwb.schemas import (
     OrderBookSnapshot,
     Provenance,
     Settlement,
+    climate_product_order,
+    validate_climate_revision_types,
 )
 
 if TYPE_CHECKING:
@@ -251,7 +254,7 @@ def read_envelopes(
     paths: Iterable[Path], *, source: str = "kalshi"
 ) -> tuple[list[RawEnvelope], int]:
     """Read one hour, deduplicating decompressed envelope identities, not bodies."""
-    if source not in {"kalshi", "kalshi_settlements", "ndfd"}:
+    if source not in {"kalshi", "kalshi_settlements", "ndfd", "iem_cli"}:
         raise StoreError(f"Unexpected raw source {source!r}")
     seen = {}
     duplicates = 0
@@ -437,6 +440,113 @@ class Store:
             [files, station, as_of],
         )
         return [NWSForecast.model_validate(row) for row in rows]
+
+    def _climate_rows(self) -> list[ClimateHigh]:
+        path = self.root / "climate-manifest.json"
+        if not path.exists():
+            return []
+        manifest = strict_json(path.read_bytes())
+        if manifest.get("version") != 1 or set(manifest) != {"version", "sources"}:
+            raise StoreError("Invalid climate manifest")
+        files = []
+        for entry in manifest["sources"].values():
+            relative = Path(entry["file"])
+            if relative.is_absolute() or ".." in relative.parts:
+                raise StoreError("Unsafe climate shard path")
+            shard = self.root / relative
+            if file_checksums(shard)[2] != entry["sha256"]:
+                raise StoreError("Climate shard integrity mismatch")
+            files.append(str(shard))
+        if not files:
+            return []
+        return [
+            ClimateHigh.model_validate(r)
+            for r in self._query("SELECT * FROM read_parquet(?, hive_partitioning=false)", [files])
+        ]
+
+    def publish_climate_highs(self, rows: list[ClimateHigh]) -> bool:
+        """Publish one complete source envelope without replacing older products."""
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+
+        rows = [ClimateHigh.model_validate(r.model_dump()) for r in rows]
+        if not rows or len({r.source_id for r in rows}) != 1:
+            raise StoreError("Expected one nonempty climate source")
+        if len({r.target_date for r in rows}) != len(rows):
+            raise StoreError("Duplicate climate day")
+        rows.sort(key=lambda r: r.target_date)
+        self.root.mkdir(parents=True, exist_ok=True)
+        with (self.root / ".climate.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            old = self._climate_rows()
+            validate_climate_revision_types(old + rows)
+            highs = {(r.station, r.target_date, r.product_id): r.high_f for r in old}
+            for row in rows:
+                identity = (row.station, row.target_date, row.product_id)
+                if identity in highs and highs[identity] != row.high_f:
+                    raise StoreError("Conflicting high for same product")
+            manifest_path = self.root / "climate-manifest.json"
+            manifest = (
+                strict_json(manifest_path.read_bytes())
+                if manifest_path.exists()
+                else {"version": 1, "sources": {}}
+            )
+            payload = json.dumps([r.model_dump(mode="json") for r in rows], sort_keys=True).encode()
+            digest = hashlib.sha256(payload).hexdigest()
+            previous = manifest["sources"].get(rows[0].source_id)
+            if previous:
+                if previous["row_sha256"] != digest:
+                    raise StoreError("Conflicting climate source")
+                return False
+            fields = []
+            for name in ClimateHigh.model_fields:
+                dtype = pa.string()
+                if name.endswith("_at"):
+                    dtype = pa.timestamp("us", tz="UTC")
+                elif name == "target_date":
+                    dtype = pa.date32()
+                elif name == "high_f":
+                    dtype = pa.int64()
+                elif name == "is_final":
+                    dtype = pa.bool_()
+                fields.append(pa.field(name, dtype, nullable=name == "high_f"))
+            table = pa.Table.from_pylist([r.model_dump() for r in rows], schema=pa.schema(fields))
+            shard = self.root / "shards" / (digest + ".parquet")
+            shard.parent.mkdir(exist_ok=True)
+            temp = shard.with_suffix(".tmp")
+            try:
+                pq.write_table(table, temp, compression="zstd")
+                if not pq.read_table(temp).equals(table):
+                    raise StoreError("Climate Parquet verification failed")
+                with temp.open("rb") as stream:
+                    os.fsync(stream.fileno())
+                os.replace(temp, shard)
+                directory_fd = os.open(shard.parent, os.O_RDONLY)
+                try:
+                    os.fsync(directory_fd)
+                finally:
+                    os.close(directory_fd)
+                manifest["sources"][rows[0].source_id] = {
+                    "file": str(shard.relative_to(self.root)),
+                    "sha256": file_checksums(shard)[2],
+                    "row_sha256": digest,
+                }
+                atomic_json(manifest_path, manifest)
+            finally:
+                temp.unlink(missing_ok=True)
+        return True
+
+    def get_climate_highs(self, station: str, as_of: datetime) -> list[ClimateHigh]:
+        """Return the latest visible product per day, retaining nonfinal/M rows."""
+        as_of = aware_utc(as_of)
+        latest = {}
+        for row in self._climate_rows():
+            if row.station != station or row.available_at > as_of:
+                continue
+            previous = latest.get(row.target_date)
+            if previous is None or climate_product_order(row) > climate_product_order(previous):
+                latest[row.target_date] = row
+        return [latest[d] for d in sorted(latest)]
 
     def get_market_snapshots(self, series: str, as_of: datetime) -> list[MarketSnapshot]:
         as_of = aware_utc(as_of)
