@@ -88,6 +88,10 @@ One line per decision: date, decision, reason. Newest at the bottom. Append-only
 - 2026-12-15: IEM CLI highs use available_at = product issue time + 24 hours. The issue time belongs to the latest issuance IEM stores, so a revised value is never visible before its revision; the 24 hours covers dissemination and ingest delay we did not measure and costs Baseline 1 one day of training data. A high is a label only when its product was issued after the climate day ended, because IEM sometimes stores a same-day preliminary report.
 - 2026-12-15: ASOS station history is not backfilled in Phase 2. Baseline 1 needs only NDFD MaxT and CLI highs. Revisit for Phase 3 features.
 
+- 2026-12-15: Every Forecaster returns a distribution over the integer daily high. Continuous models use cdf(x) = G(floor(x) + 0.5), so P(a <= high <= b) = cdf(b) - cdf(a-1). Using a continuous CDF directly at integer bounds would shift every bracket by half a degree.
+- 2026-12-15: Baseline 1 is NDFD MaxT plus a distribution of past errors, with the error window and family chosen by mean CRPS on validation. Past errors use the forecast visible at the same decision time as the prediction; pairing old days with later issuances would shrink the errors and make the spread overconfident. An issuance more than 12 hours old at decision time is rejected instead of used as a fallback.
+- 2026-12-15: Date splits for NYC: warm-up before 2021-05-01, validation 2021-05-01 to 2024-10-23, test from 2024-10-24, the first KXHIGHNY event. Test starts where market prices start, so every market comparison is out of sample. Model choices are committed before test scoring. Phase 3 uses the same boundaries.
+
 ## Open (answer during the spike)
 
 - Settlement value: how TWC's reported maximum relates to the NWS CLI value, and when KX* series switched: answered 2026-11-12 (refines 2026-11-07).

@@ -548,6 +548,19 @@ class Store:
                 latest[row.target_date] = row
         return [latest[d] for d in sorted(latest)]
 
+    def forecast_reader(self, station: str, as_of: datetime):
+        """Pin visible forecasts once; every cached read reapplies its own cutoff."""
+        as_of = aware_utc(as_of)
+        return ForecastReader(tuple(self.get_forecasts(station, as_of)), as_of)
+
+    def climate_reader(self, station: str, as_of: datetime):
+        """Pin all visible revisions, not just the latest at the cache horizon."""
+        as_of = aware_utc(as_of)
+        rows = tuple(
+            r for r in self._climate_rows() if r.station == station and r.available_at <= as_of
+        )
+        return ClimateReader(rows, as_of)
+
     def get_market_snapshots(self, series: str, as_of: datetime) -> list[MarketSnapshot]:
         as_of = aware_utc(as_of)
         files = self._files(self._manifest(), "market_snapshots", as_of)
@@ -779,3 +792,32 @@ class Store:
                 "tables_version": 2,
             }
             atomic_json(self.root / "manifest.json", manifest)
+
+
+class ForecastReader:
+    def __init__(self, rows, horizon):
+        self._rows, self.horizon = rows, horizon
+
+    def get_forecasts(self, station: str, as_of: datetime) -> list[NWSForecast]:
+        as_of = aware_utc(as_of)
+        if as_of > self.horizon:
+            raise StoreError("Query exceeds pinned forecast horizon")
+        return [r for r in self._rows if r.station == station and r.available_at <= as_of]
+
+
+class ClimateReader:
+    def __init__(self, rows, horizon):
+        self._rows, self.horizon = rows, horizon
+
+    def get_climate_highs(self, station: str, as_of: datetime) -> list[ClimateHigh]:
+        as_of = aware_utc(as_of)
+        if as_of > self.horizon:
+            raise StoreError("Query exceeds pinned climate horizon")
+        latest = {}
+        for row in self._rows:
+            if row.station != station or row.available_at > as_of:
+                continue
+            previous = latest.get(row.target_date)
+            if previous is None or climate_product_order(row) > climate_product_order(previous):
+                latest[row.target_date] = row
+        return [latest[d] for d in sorted(latest)]
