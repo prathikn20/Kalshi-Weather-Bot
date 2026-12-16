@@ -573,3 +573,108 @@ class MarketCandle(Boundary):
         if self.event_ticker != self.ticker.rsplit("-", 1)[0]:
             raise ValueError("Candle event identity mismatch")
         return self
+
+
+class NBMTextObject(Boundary):
+    """One immutable view of a public NBM text object."""
+
+    bucket: Literal["noaa-nbm-grib2-pds"]
+    key: Nonempty
+    product: Literal["NBP", "NBS"]
+    cycle_at: UTCTimestamp
+    etag: Nonempty
+    object_size: Annotated[int, Field(gt=0)]
+    last_modified: UTCTimestamp
+
+    @model_validator(mode="after")
+    def key_matches_product_and_cycle(self):
+        expected = self.cycle_at.strftime("blend.%Y%m%d/%H/text/blend_")
+        expected += self.product.lower() + self.cycle_at.strftime("tx.t%Hz")
+        if self.key != expected or self.cycle_at.minute or self.cycle_at.second:
+            raise ValueError("NBM object key disagrees with product or cycle")
+        return self
+
+
+class NBMTextRaw(Boundary):
+    object: NBMTextObject
+    requested_at: UTCTimestamp
+    received_at: UTCTimestamp
+    http_status: int
+    headers: dict[str, str]
+    range_start: Annotated[int, Field(ge=0)]
+    range_end: Annotated[int, Field(ge=0)]
+    body_base64: str
+    source_sha256: str
+
+
+class NBMTextForecast(NBMTextObject):
+    station: Literal["KNYC"]
+    target_date: date
+    header_version: str | None
+    header_version_missing: bool
+    original_header_base64: Nonempty
+    requested_at: UTCTimestamp
+    received_at: UTCTimestamp
+    available_at: UTCTimestamp
+    availability_basis: Literal["s3_last_modified_plus_5m"]
+    source_id: Nonempty
+    source_sha256: Nonempty
+    card_start: Annotated[int, Field(ge=0)]
+    card_end: Annotated[int, Field(ge=0)]
+    card_sha256: Nonempty
+    high_valid_at: UTCTimestamp
+    period_start: UTCTimestamp
+    period_end: UTCTimestamp
+
+    @model_validator(mode="after")
+    def availability_and_high_period_are_explicit(self):
+        if self.header_version_missing != (self.header_version is None):
+            raise ValueError("Missing-version flag disagrees with printed version")
+        if (
+            self.header_version is not None
+            and re.fullmatch(r"[0-9]+\.[0-9]+", self.header_version) is None
+        ):
+            raise ValueError("Malformed printed header version")
+        begin = datetime.combine(self.target_date, datetime.min.time(), UTC)
+        if self.available_at != self.last_modified + timedelta(minutes=5):
+            raise ValueError("NBM availability must equal S3 LastModified plus five minutes")
+        if (self.high_valid_at, self.period_start, self.period_end) != (
+            begin + timedelta(days=1),
+            begin + timedelta(hours=12),
+            begin + timedelta(hours=30),
+        ):
+            raise ValueError("NBM high must be the next-day 00Z column for the 18-hour maximum")
+        if not 0 <= self.card_start <= self.card_end < self.object_size:
+            raise ValueError("Card range is outside object")
+        return self
+
+
+class NBPForecast(NBMTextForecast):
+    product: Literal["NBP"]
+    txnmn: Int32
+    txnsd: Annotated[int, Field(ge=0)]
+    txnp1: Int32
+    txnp2: Int32
+    txnp5: Int32
+    txnp7: Int32
+    txnp9: Int32
+
+
+class NBSForecast(NBMTextForecast):
+    product: Literal["NBS"]
+    txn: Int32
+    xnd: Annotated[int, Field(ge=0)]
+    tmp_06: Int32
+    tmp_09: Int32
+    tmp_12: Int32
+    tmp_06_valid_at: UTCTimestamp
+    tmp_09_valid_at: UTCTimestamp
+    tmp_12_valid_at: UTCTimestamp
+
+    @model_validator(mode="after")
+    def overnight_temperatures_have_the_required_valid_times(self):
+        begin = datetime.combine(self.target_date, datetime.min.time(), UTC)
+        for hour in (6, 9, 12):
+            if getattr(self, f"tmp_{hour:02}_valid_at") != begin + timedelta(hours=hour):
+                raise ValueError("Overnight temperature has the wrong valid time")
+        return self
