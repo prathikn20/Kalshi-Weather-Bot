@@ -172,3 +172,68 @@ dates only. Full transcripts are in `state/phase2-finish/pr2/proofs/`.
 | minimum-count | `test_all_candidates_enforce_the_minimum_and_approved_window_conventions` |
 | silverman | `test_all_candidates_enforce_the_minimum_and_approved_window_conventions` |
 | decision-time | `test_an_unbackfilled_decision_offset_raises` |
+
+## Frozen test results
+
+The selected config was committed **before** the one test scoring command:
+`f1fa772672a09ad77a6c7361fd16262fbe91e4cd`. The model and configuration were not changed after these results.
+
+All **782 test dates** produced frozen predictions, including both missing CLI days.
+CRPS scored **777** days. The five exclusions are:
+
+| Date | Reason |
+|---|---|
+| 2025-06-02 | missing CLI high |
+| 2025-06-03 | missing CLI high |
+| 2025-06-18 | nonfinal or missing climate high |
+| 2025-11-13 | nonfinal or missing climate high |
+| 2026-12-14 | label not yet available |
+
+Test summary:
+
+```json
+{
+  "corrected_mean_bias": -0.18719677795789932,
+  "days_scored": 777,
+  "excluded_by_reason": {
+    "label not yet available": 1,
+    "missing CLI high": 2,
+    "nonfinal or missing climate high": 2
+  },
+  "maximum_omitted_tail_error_bound": 5.651046357343377e-22,
+  "mean_crps": 1.4418458975213317,
+  "raw_mean_bias": 0.23423423423423423,
+  "raw_ndfd_mae": 2.0720720720720722,
+  "standardized_errors_by_season": {
+    "DJF": {
+      "count": 193,
+      "sample_sd": 0.8273174402502305,
+      "undefined": 0
+    },
+    "JJA": {
+      "count": 181,
+      "sample_sd": 0.964399231413239,
+      "undefined": 0
+    },
+    "MAM": {
+      "count": 184,
+      "sample_sd": 1.0136806437452641,
+      "undefined": 0
+    },
+    "SON": {
+      "count": 219,
+      "sample_sd": 0.873918873608582,
+      "undefined": 0
+    }
+  }
+}
+```
+
+Test scoring took 8.212 seconds and ran once. Prediction/report files are read-only;
+`frozen-manifest.json` records their hashes and the config commit. The predictions SHA256 is
+`4e601eef02777308792b7b1f151b2a377b982f54b1f9ce5e7611a9f04690da59`. The label cutoff was `2026-12-16T02:27:13.942135+00:00`.
+
+The pre-freeze full checks passed: **772 tests in 48.08 seconds**, Ruff lint
+and formatting. Fourteen deliberate production faults failed their tests and all
+restored tests passed. Detailed per-day validation/test exclusions and training
+ledgers remain in ignored state; no raw data, state or model output is committed.
