@@ -467,3 +467,17 @@ def validate_climate_revision_types(rows: list[ClimateHigh]) -> None:
             if key in types and types[key] != kind:
                 raise ValueError("Different BBB suffix types at the same issue time")
             types[key] = kind
+
+
+class Bracket(Boundary):
+    """Inclusive integer bounds, with None representing an unbounded tail."""
+
+    ticker: Nonempty
+    lower: int | None
+    upper: int | None
+
+    @model_validator(mode="after")
+    def ordered_bounds(self):
+        if self.lower is not None and self.upper is not None and self.lower > self.upper:
+            raise ValueError("Bracket bounds are reversed")
+        return self

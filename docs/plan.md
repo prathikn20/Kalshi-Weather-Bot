@@ -54,7 +54,7 @@ Done when it beats both baselines on CRPS on a held-out season, or the reason it
 
 ## Phase 4: pricing, decisions, backtest (unscheduled)
 
-`pricing.py` and `decide.py` as pure functions. EV after fees, minimum edge threshold, capped sizing. Fill simulator fills only at prices present in stored order books.
+`pricing.py` (fair values built in Phase 2 for the market comparison) and `decide.py` as pure functions. EV after fees, minimum edge threshold, capped sizing. Fill simulator fills only at prices present in stored order books.
 
 Done when the backtest runs the exact `decide()` that live trading will.
 
