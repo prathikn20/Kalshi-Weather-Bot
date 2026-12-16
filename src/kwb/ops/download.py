@@ -15,7 +15,7 @@ from kwb.store import ARCHIVE, StoreError, atomic_json, file_checksums
 
 BUCKET = "kalshi-weather-bot-raw-prathikn20"
 PREFIX = "raw/kalshi/"
-SOURCES = ("kalshi", "kalshi_settlements")
+SOURCES = ("kalshi", "kalshi_settlements", "ndfd")
 
 
 def user_adc_client() -> storage.Client:

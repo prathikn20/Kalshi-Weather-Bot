@@ -31,7 +31,7 @@ class ObjectInfo:
     etag: str
 
     @property
-    def issued_at(self) -> datetime:
+    def filename_time(self) -> datetime:
         match = re.fullmatch(r"YGUZ(?:97|98)_KWBN_(\d{12})", self.key.rsplit("/", 1)[-1])
         if not match:
             raise ValueError(f"Not an operational CONUS MaxT object: {self.key}")
@@ -54,7 +54,7 @@ def select_objects(objects: Iterable[ObjectInfo]) -> ObjectSelection:
             raise ValueError(f"Unexpected MaxT key: {obj.key}")
         name = obj.key.rsplit("/", 1)[-1]
         if re.fullmatch(r"YGUZ(?:97|98)_KWBN_\d{12}", name):
-            _ = obj.issued_at  # Validate the timestamp too.
+            _ = obj.filename_time  # Validate the timestamp too.
             selected.append(obj)
         elif re.fullmatch(r"YGUZ(?:87|88)_KWBN_\d{12}", name):
             excluded["legacy_conus"] += 1
@@ -194,7 +194,7 @@ def select_forecast(
     for row in forecasts:
         if row.station.station != station:
             continue
-        availability = row.obj.issued_at + lag
+        availability = row.obj.filename_time + lag
         if row.available_at != availability:
             raise ValueError("Forecast availability does not match explicit lag")
         start, end = climate_day(row.station, target_date)
@@ -202,8 +202,8 @@ def select_forecast(
             eligible.append(row)
     if not eligible:
         raise NoQualifyingIssuance(f"No qualifying issuance for {station} {target_date} at {as_of}")
-    latest = max(r.obj.issued_at for r in eligible)
-    chosen = [r for r in eligible if r.obj.issued_at == latest]
+    latest = max(r.obj.filename_time for r in eligible)
+    chosen = [r for r in eligible if r.obj.filename_time == latest]
     if len(chosen) != 1:
         raise ValueError("Latest issuance has duplicate or ambiguous periods")
     return chosen[0]
