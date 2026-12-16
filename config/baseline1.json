@@ -1,0 +1,18 @@
+{
+  "crps": "CDF integrator tolerance 0.001; separate Gaussian tail bound",
+  "seasonal_calendar": "366-slot year 2000",
+  "selected": {
+    "days": 30,
+    "family": "normal",
+    "window": "seasonal"
+  },
+  "silverman": "sample_sd * (4/(3*n))**(1/5)",
+  "standardized_errors": "continuous fitted mean and standard deviation",
+  "test_end": "2026-12-14",
+  "test_start": "2024-10-24",
+  "tie_break": "listed candidate order",
+  "validation_end": "2024-10-23",
+  "validation_sha256": "2899e9dfc1ac5ae6e1017ec7fd49ea2b2c370070027f12517d4df91d1f415093",
+  "validation_start": "2021-05-01",
+  "zero_variance": "point mass"
+}
