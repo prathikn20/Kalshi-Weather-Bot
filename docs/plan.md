@@ -42,7 +42,7 @@ Done when a DuckDB query returns, for any past moment in the collection window, 
 
 ## Phase 2: baselines and scoring (target mid-January 2027)
 
-Backfill NDFD MaxT and station history. Point extraction (PR #21) selects the CONUS grid and each station's cell; the first city is NYC (KNYC) after the KLAX check (2026-11-15). Baseline 1: bias-corrected NWS with a spread, using NWS forecasts from the AWS NDFD archive for both backfill and live. Baseline 2 (GEFS member counting) is deferred to January 2027 with Phase 3 (2026-11-13); the Phase 2 target needs only Baseline 1. Build `eval/scoring.py` (CRPS, per-bracket Brier, reliability diagrams) before any neural work.
+Backfill NDFD MaxT and IEM CLI highs (ASOS history is deferred to Phase 3). Point extraction (PR #21) selects the CONUS grid and each station's cell; the first city is NYC (KNYC) after the KLAX check (2026-11-15). Baseline 1: bias-corrected NWS with a spread, using NWS forecasts from the AWS NDFD archive for both backfill and live. Baseline 2 (GEFS member counting) is deferred to January 2027 with Phase 3 (2026-11-13); the Phase 2 target needs only Baseline 1. Build `eval/scoring.py` (CRPS, per-bracket Brier, reliability diagrams) before any neural work.
 
 Done when there is a number for whether Baseline 1 beats market-implied probabilities on collected days. Target: mid-January 2027 (moved 2026-12-15; the mid-December date was self-set, not an application deadline).
 

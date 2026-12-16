@@ -1,0 +1,16 @@
+[
+  {
+    "fixture": "tests/fixtures/climate/2026-12-16T013020.764890Z.json.gz",
+    "source_id": "iem_cli/2026-12-16/2026-12-16T013020.764890Z.json.gz",
+    "source_sha256": "402beda498f00934e6ac89038702c228d58043f745c8c0ec1ab769ea5dfe59d0",
+    "projection": "results filtered to listed dates; every retained row unchanged",
+    "sha256": "2996c17046651a85b7baaf0cb4bcce5ed2c6285853a4b46d43067b2580ef5cf6"
+  },
+  {
+    "fixture": "tests/fixtures/climate/2026-12-16T013026.138812Z.json.gz",
+    "source_id": "iem_cli/2026-12-16/2026-12-16T013026.138812Z.json.gz",
+    "source_sha256": "22e6c2951bf8c85d50e05631b9a59600bf72daaa4e374ed5cedaa9ebacfb28ec",
+    "projection": "results filtered to listed dates; every retained row unchanged",
+    "sha256": "4e3a50d69b94084d6889c4e1eb5a44b0b1d07ab0847fcc8897161a9f8df42776"
+  }
+]

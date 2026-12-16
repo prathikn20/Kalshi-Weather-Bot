@@ -343,3 +343,127 @@ class NWSForecast(Boundary):
         if self.native_fahrenheit != native_fahrenheit(self.kelvin, self.packing_quantum_k):
             raise ValueError("Native Fahrenheit differs from packing reconstruction")
         return self
+
+
+class ClimateDayInput(Boundary):
+    """CLI label fields and explicitly recognized unconsumed weather metadata."""
+
+    station: Literal["KNYC"]
+    valid: str
+    product: Annotated[
+        str, Field(pattern=r"^[0-9]{12}-KOKX-CDUS[0-9]{2}-CLINYC(?:-(?:AA|CC|RR)[A-X])?$")
+    ]
+    high: int | Literal["M"]
+    state: Any
+    wfo: Any
+    link: Any
+    name: Any
+    high_record: Any
+    high_record_years: Any
+    high_normal: Any
+    high_depart: Any
+    high_time: Any
+    low: Any
+    low_record: Any
+    low_record_years: Any
+    low_normal: Any
+    low_depart: Any
+    low_time: Any
+    precip: Any
+    precip_normal: Any
+    precip_month: Any
+    precip_month_normal: Any
+    precip_jan1: Any
+    precip_jan1_normal: Any
+    precip_jun1: Any
+    precip_jun1_normal: Any
+    precip_jul1: Any
+    precip_dec1: Any
+    precip_dec1_normal: Any
+    precip_record: Any
+    precip_record_years: Any
+    snow: Any
+    snowdepth: Any
+    snow_normal: Any
+    snow_month: Any
+    snow_jun1: Any
+    snow_jul1: Any
+    snow_dec1: Any
+    snow_record: Any
+    snow_record_years: Any
+    snow_jul1_normal: Any
+    snow_jul1_depart: Any
+    snow_dec1_normal: Any
+    snow_month_normal: Any
+    average_sky_cover: Any
+    resultant_wind_speed: Any
+    resultant_wind_direction: Any
+    highest_wind_speed: Any
+    highest_wind_direction: Any
+    highest_gust_speed: Any
+    highest_gust_direction: Any
+    average_wind_speed: Any
+
+
+class ClimateResponseInput(Boundary):
+    generated_at: UTCTimestamp
+    results: list[ClimateDayInput]
+
+
+class ClimateHigh(Boundary):
+    """A CLI issuance with inferred availability and separate observed receipt."""
+
+    station: Literal["KNYC"]
+    target_date: date
+    product_id: Nonempty
+    issued_at: UTCTimestamp
+    received_at: UTCTimestamp
+    available_at: UTCTimestamp
+    availability_basis: Literal["product_issue_plus_24h"]
+    high_f: int | None
+    is_final: bool
+    source_id: Nonempty
+    source_sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+    requested_at: UTCTimestamp
+
+    @model_validator(mode="after")
+    def validate_climate_high(self):
+        if (
+            re.fullmatch(
+                r"[0-9]{12}-KOKX-CDUS[0-9]{2}-CLINYC(?:-(?:AA|CC|RR)[A-X])?", self.product_id
+            )
+            is None
+        ):
+            raise ValueError("Unexpected KNYC product id")
+        issued = datetime.strptime(self.product_id[:12], "%Y%m%d%H%M").replace(tzinfo=UTC)
+        if issued != self.issued_at or self.available_at != issued + timedelta(hours=24):
+            raise ValueError("Climate availability must equal product issue plus 24 hours")
+        end = datetime.combine(
+            self.target_date + timedelta(days=1), datetime.min.time(), UTC
+        ) + timedelta(hours=5)
+        if self.is_final != (issued >= end):
+            raise ValueError("Climate finality differs from climate day end")
+        return self
+
+    @property
+    def label(self) -> int | None:
+        return self.high_f if self.is_final else None
+
+
+def climate_product_order(row: ClimateHigh) -> tuple:
+    """A BBB revision outranks the base heading, then progresses A through X."""
+    parts = row.product_id.split("-")
+    letter = parts[4][-1] if len(parts) == 5 else ""
+    return row.issued_at, letter, row.received_at, row.source_id
+
+
+def validate_climate_revision_types(rows: list[ClimateHigh]) -> None:
+    types = {}
+    for row in rows:
+        parts = row.product_id.split("-")
+        if len(parts) == 5:
+            key = row.station, row.target_date, row.issued_at
+            kind = parts[4][:2]
+            if key in types and types[key] != kind:
+                raise ValueError("Different BBB suffix types at the same issue time")
+            types[key] = kind
