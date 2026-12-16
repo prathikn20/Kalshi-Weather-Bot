@@ -201,3 +201,22 @@ def reliability(
         )
         for left, right, samples in zip(edges[:-1], edges[1:], bins, strict=True)
     )
+
+
+def ranked_probability_score(
+    probabilities: dict[str, float], settled_key: str, *, ordered_tickers: Sequence[str]
+) -> float:
+    """Mean squared cumulative error over the K-1 ordered bracket thresholds."""
+    # Reuse the same strict probability validation and sum tolerance as Brier.
+    brier_score(probabilities, settled_key)
+    if len(ordered_tickers) < 2 or len(set(ordered_tickers)) != len(ordered_tickers):
+        raise ValueError("RPS requires at least two unique ordered brackets")
+    if set(ordered_tickers) != set(probabilities):
+        raise ValueError("RPS ordering must contain every bracket exactly once")
+    observed = ordered_tickers.index(settled_key)
+    cumulative = 0.0
+    errors = []
+    for index, ticker in enumerate(ordered_tickers[:-1]):
+        cumulative = fsum((cumulative, probabilities[ticker]))
+        errors.append((cumulative - (observed <= index)) ** 2)
+    return fsum(errors) / (len(ordered_tickers) - 1)

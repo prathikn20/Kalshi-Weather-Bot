@@ -92,6 +92,9 @@ One line per decision: date, decision, reason. Newest at the bottom. Append-only
 - 2026-12-15: Baseline 1 is NDFD MaxT plus a distribution of past errors, with the error window and family chosen by mean CRPS on validation. Past errors use the forecast visible at the same decision time as the prediction; pairing old days with later issuances would shrink the errors and make the spread overconfident. An issuance more than 12 hours old at decision time is rejected instead of used as a fallback.
 - 2026-12-15: Date splits for NYC: warm-up before 2021-05-01, validation 2021-05-01 to 2024-10-23, test from 2024-10-24, the first KXHIGHNY event. Test starts where market prices start, so every market comparison is out of sample. Model choices are committed before test scoring. Phase 3 uses the same boundaries.
 
+- 2026-12-15: Market-implied probability is the YES bid/ask midpoint of each bracket divided by the sum of the six midpoints, at 18:00 UTC on D-1. Days with a missing or stale bracket, or a spread above $0.10, are excluded and ledgered. Limit: proportional scaling does not correct any bias in how cheap tail brackets are priced.
+- 2026-12-15: Model and market are compared on the same six bracket probabilities. Brier is primary and the ranked probability score, the bracket version of CRPS, is secondary. CRPS of a full distribution against six coarse brackets is not like for like. The verdict comes from a 95% moving-block bootstrap interval (7-day blocks) of the daily Brier difference, fixed before any result was seen; an interval containing zero is reported as not distinguishable.
+
 ## Open (answer during the spike)
 
 - Settlement value: how TWC's reported maximum relates to the NWS CLI value, and when KX* series switched: answered 2026-11-12 (refines 2026-11-07).

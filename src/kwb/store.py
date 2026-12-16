@@ -561,6 +561,43 @@ class Store:
         )
         return ClimateReader(rows, as_of)
 
+    def get_observed_target_dates(self, series: str, as_of: datetime) -> list:
+        """Inventory quoted dates without exposing future observations."""
+        as_of = aware_utc(as_of)
+        files = self._files(self._manifest(), "market_snapshots", as_of)
+        if not files:
+            return []
+        rows = self._query(
+            "SELECT DISTINCT target_date FROM read_parquet(?, hive_partitioning=false) "
+            "WHERE series_ticker = ? AND available_at <= ? ORDER BY target_date",
+            [files, series, as_of],
+        )
+        return [r["target_date"] for r in rows]
+
+    def get_frozen_predictions(self, station: str, as_of: datetime) -> list[dict]:
+        """Read checksum-pinned counterfactual predictions, never refitting a model."""
+        as_of = aware_utc(as_of)
+        manifest = strict_json((self.root / "frozen-manifest.json").read_bytes())
+        path = self.root / "predictions.json"
+        payload = path.read_bytes()
+        if hashlib.sha256(payload).hexdigest() != manifest["files"]["predictions.json"]:
+            raise StoreError("Frozen predictions integrity mismatch")
+        document = json.loads(payload)
+        if document["config_commit"] != manifest["config_commit"]:
+            raise StoreError("Frozen config commit mismatch")
+        rows = []
+        seen = set()
+        for row in document["predictions"]:
+            if row["config_commit"] != manifest["config_commit"]:
+                raise StoreError("Frozen row config commit mismatch")
+            if (row["station"], row["day"]) in seen:
+                raise StoreError("Duplicate frozen prediction date")
+            seen.add((row["station"], row["day"]))
+            cutoff = aware_utc(datetime.fromisoformat(row["as_of"]))
+            if row["station"] == station and cutoff <= as_of:
+                rows.append(row)
+        return sorted(rows, key=lambda r: r["day"])
+
     def get_market_snapshots(self, series: str, as_of: datetime) -> list[MarketSnapshot]:
         as_of = aware_utc(as_of)
         files = self._files(self._manifest(), "market_snapshots", as_of)
