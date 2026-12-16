@@ -3,6 +3,9 @@
 import copy
 import gzip
 import json
+import os
+import subprocess
+import sys
 from datetime import UTC, date, datetime, timedelta
 from io import BytesIO
 from pathlib import Path
@@ -16,6 +19,25 @@ from kwb.store import Store
 
 FIXTURES = Path(__file__).parent / "fixtures/climate"
 NOW = datetime(2026, 12, 20, tzinfo=UTC)
+
+
+@pytest.fixture(autouse=True)
+def climate_test_process(request, monkeypatch):
+    """Keep Arrow allocations out of the parent used by compactor RSS tests.
+
+    Linux carries resource usage through exec. Each unchanged property body runs
+    in a child; the parent requires its successful exit and never imports Arrow.
+    """
+    if os.environ.get("KWB_CLIMATE_TEST_PROCESS") == "1":
+        return
+    result = subprocess.run(
+        [sys.executable, "-m", "pytest", request.node.nodeid, "-q"],
+        env={**os.environ, "KWB_CLIMATE_TEST_PROCESS": "1"},
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    monkeypatch.setattr(request.node, "obj", lambda **kwargs: None)
 
 
 def fixture(year=2025):

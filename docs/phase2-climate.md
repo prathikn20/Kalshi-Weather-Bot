@@ -141,3 +141,12 @@ All 13 mutants exited 1 with a behavioral test failure; every restored targeted 
 
 After restoration, the required full checks passed: **744 tests passed in 31.43 s**,
 Ruff reported no lint errors, and all 94 Python files passed formatting checks.
+
+The first Linux CI run exposed an interaction with the existing compactor RSS
+test: climate tests loaded Arrow/DuckDB into the pytest parent before it launched
+the compactor. Linux preserves resource-usage metrics across `execve`, so the child
+reported the parent's roughly 255 MiB peak for both small and large inputs. See
+[getrusage(2)](https://man7.org/linux/man-pages/man2/getrusage.2.html).
+The new climate tests now execute their complete property bodies in child pytest
+processes, with the parent requiring successful exits. This keeps those allocations
+out of the parent; the existing compactor test and its 128 MiB limit are unchanged.
