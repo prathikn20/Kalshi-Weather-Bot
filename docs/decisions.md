@@ -99,6 +99,11 @@ One line per decision: date, decision, reason. Newest at the bottom. Append-only
 - 2026-12-16: The market comparison is extended to settled KXHIGHNY events since 2024-10-24 using Kalshi's one-minute candlestick bid and ask, to give Phase 3 a larger test set. Availability is inferred as period end + 60 seconds. Candles are used only if at least 95% of overlapping bracket-days match collected quotes within $0.01. They give quotes without depth, so they can test calibration but not fills. The two results are reported separately.
 - 2026-12-16: Kalshi omits candles for minutes when a quote does not change, so a bracket's latest candle since open is its current quote at any age, provided some bracket in the event had a candle in the last 60 minutes. A per-bracket age limit would drop quiet days and bias the sample. This was decided from pilot data before any candle was scored, and is checked on all collected days before scoring.
 
+- 2026-12-16: On candle history Baseline 1 also loses to the market: 710 days, Brier 0.1263 versus 0.1116, difference +0.0146 with a 95% interval of +0.0111 to +0.0181. Descriptively, the two were level in 2024 Q4 (0.1256 and 0.1254) and far apart in 2026 Q4 (0.1244 and 0.0932). The model's score barely changed, so recent days are the relevant bar for any claimed edge.
+- 2026-12-16: Phase 3 inputs start with NBM text bulletins (NBP and NBS) for KNYC, not the NBM grid files the survey ranked first. At 18:00 UTC on D-1 the newest usable text percentiles are from the 13:00 UTC cycle and the newest grid percentiles from 06:00. Reading only the station's byte range removes the 140.8 GB text cost. HRRR and GEFS wait until Baseline 2 shows what is still missing.
+- 2026-12-16: NBM availability is the S3 object's LastModified + 5 minutes. A re-upload can only move LastModified later, so this can lose a day but cannot make a forecast visible early. Cycle time is never used as availability.
+- 2026-12-16: NBM's maximum covers 12:00 UTC on D to 06:00 UTC on D+1, but the climate day starts at 05:00 UTC, so it misses highs set overnight. NBS temperatures at 06, 09 and 12 UTC are kept as a separate input for those days.
+
 ## Open (answer during the spike)
 
 - Settlement value: how TWC's reported maximum relates to the NWS CLI value, and when KX* series switched: answered 2026-11-12 (refines 2026-11-07).

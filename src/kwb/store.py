@@ -471,6 +471,123 @@ class Store:
         )
         return [MarketSnapshot.model_validate(r) for r in rows]
 
+    def iter_nbm_raw(self):
+        """Replay archived range responses without direct raw reads in parsers."""
+        for path in sorted(self.root.glob("*/*.json.gz")):
+            with gzip.open(path, "rt") as stream:
+                yield path, json.load(stream)
+
+    def _nbm_manifest(self):
+        path = self.root / "nbm-manifest.json"
+        manifest = json.loads(path.read_bytes()) if path.exists() else {"version": 1, "objects": {}}
+        if set(manifest) != {"version", "objects"} or manifest["version"] != 1:
+            raise StoreError("Invalid NBM manifest")
+        for entry in manifest["objects"].values():
+            path = Path(entry["file"])
+            if path.is_absolute() or ".." in path.parts:
+                raise StoreError("Unsafe NBM shard path")
+        return manifest
+
+    def publish_nbm_text(self, rows):
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+
+        from kwb.schemas import NBPForecast, NBSForecast
+
+        if not rows or len({r.product for r in rows}) != 1:
+            raise StoreError("Expected nonempty same-product NBM rows")
+        model = NBPForecast if rows[0].product == "NBP" else NBSForecast
+        rows = sorted(
+            [model.model_validate(r.model_dump()) for r in rows],
+            key=lambda r: (r.target_date, r.cycle_at, r.key, r.etag),
+        )
+        if len({(r.key, r.etag, r.target_date) for r in rows}) != len(rows):
+            raise StoreError("Duplicate NBM row")
+        self.root.mkdir(parents=True, exist_ok=True)
+        with (self.root / ".nbm.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            manifest = self._nbm_manifest()
+            changed = False
+            for row in rows:
+                payload = json.dumps(row.model_dump(mode="json"), sort_keys=True).encode()
+                digest = hashlib.sha256(payload).hexdigest()
+                identity = row.key + "/" + row.etag + "/" + str(row.target_date)
+                if identity in manifest["objects"]:
+                    old = manifest["objects"][identity]
+                    if old["row_sha256"] != digest:
+                        raise StoreError("Conflicting NBM rerun")
+                    if file_checksums(self.root / old["file"])[2] != old["sha256"]:
+                        raise StoreError("NBM shard integrity mismatch")
+                    continue
+                fields = []
+                for name, field in model.model_fields.items():
+                    dtype = pa.string()
+                    if field.annotation is int:
+                        dtype = pa.int64()
+                    elif field.annotation is bool:
+                        dtype = pa.bool_()
+                    elif field.annotation is datetime:
+                        dtype = pa.timestamp("us", tz="UTC")
+                    elif name == "target_date":
+                        dtype = pa.date32()
+                    fields.append(pa.field(name, dtype, nullable=name == "header_version"))
+                table = pa.Table.from_pylist([row.model_dump()], schema=pa.schema(fields))
+                path = self.root / "shards" / (digest + ".parquet")
+                path.parent.mkdir(exist_ok=True)
+                temp = path.with_suffix(".tmp")
+                pq.write_table(table, temp, compression="zstd")
+                if not pq.read_table(temp).equals(table):
+                    raise StoreError("NBM Parquet verification failed")
+                with temp.open("rb") as stream:
+                    os.fsync(stream.fileno())
+                os.replace(temp, path)
+                manifest["objects"][identity] = dict(
+                    file=str(path.relative_to(self.root)),
+                    sha256=file_checksums(path)[2],
+                    row_sha256=digest,
+                    product=row.product,
+                    available_at=row.available_at.isoformat(),
+                )
+                changed = True
+            if changed:
+                atomic_json(self.root / "nbm-manifest.json", manifest)
+        return changed
+
+    def _get_nbm(self, station, as_of, product):
+        from kwb.schemas import NBPForecast, NBSForecast
+
+        as_of = aware_utc(as_of)
+        files = []
+        for entry in self._nbm_manifest()["objects"].values():
+            if entry["product"] != product or datetime.fromisoformat(entry["available_at"]) > as_of:
+                continue
+            path = self.root / entry["file"]
+            if file_checksums(path)[2] != entry["sha256"]:
+                raise StoreError("NBM shard integrity mismatch")
+            files.append(str(path))
+        if not files:
+            return []
+        rows = self._query(
+            "SELECT * FROM read_parquet(?, hive_partitioning=false) "
+            "WHERE station=? AND available_at<=? ORDER BY target_date,cycle_at,key,etag",
+            [files, station, as_of],
+        )
+        model = NBPForecast if product == "NBP" else NBSForecast
+        return [model.model_validate(row) for row in rows]
+
+    def get_nbp_forecasts(self, station: str, as_of: datetime):
+        return self._get_nbm(station, as_of, "NBP")
+
+    def get_nbs_forecasts(self, station: str, as_of: datetime):
+        return self._get_nbm(station, as_of, "NBS")
+
+    def nbm_text_reader(self, station: str, as_of: datetime):
+        return NBMTextReader(
+            tuple(self.get_nbp_forecasts(station, as_of)),
+            tuple(self.get_nbs_forecasts(station, as_of)),
+            aware_utc(as_of),
+        )
+
     def _forecast_manifest(self) -> dict:
         path = self.root / "forecast-manifest.json"
         manifest = json.loads(path.read_text()) if path.exists() else {"version": 1, "objects": {}}
@@ -992,3 +1109,20 @@ class ClimateReader:
             if previous is None or climate_product_order(row) > climate_product_order(previous):
                 latest[row.target_date] = row
         return [latest[d] for d in sorted(latest)]
+
+
+class NBMTextReader:
+    def __init__(self, nbp, nbs, horizon):
+        self.nbp, self.nbs, self.horizon = nbp, nbs, horizon
+
+    def _get(self, rows, station, as_of):
+        as_of = aware_utc(as_of)
+        if as_of > self.horizon:
+            raise StoreError("Query exceeds pinned NBM horizon")
+        return [r for r in rows if r.station == station and r.available_at <= as_of]
+
+    def get_nbp_forecasts(self, station: str, as_of: datetime):
+        return self._get(self.nbp, station, as_of)
+
+    def get_nbs_forecasts(self, station: str, as_of: datetime):
+        return self._get(self.nbs, station, as_of)
