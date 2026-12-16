@@ -155,7 +155,7 @@ def test_forecasts_use_the_latest_eligible_issuance_covering_the_day_and_require
     row = rows[0]
     day = row.period.start.date()
     old_obj = ObjectInfo(OBJ.key.replace("202611060016", "202611052316"), OBJ.size, OBJ.etag)
-    old = replace(row, obj=old_obj, available_at=old_obj.issued_at + LAG)
+    old = replace(row, obj=old_obj, available_at=old_obj.filename_time + LAG)
     as_of = row.available_at
     assert select_forecast([old, row], row.station.station, day, as_of, lag=LAG) == row
     assert (

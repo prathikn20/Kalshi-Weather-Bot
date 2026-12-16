@@ -32,6 +32,7 @@ import zstandard
 from kwb.schemas import (
     Envelope,
     MarketSnapshot,
+    NWSForecast,
     OrderBookHeader,
     OrderBookLevel,
     OrderBookSnapshot,
@@ -250,7 +251,7 @@ def read_envelopes(
     paths: Iterable[Path], *, source: str = "kalshi"
 ) -> tuple[list[RawEnvelope], int]:
     """Read one hour, deduplicating decompressed envelope identities, not bodies."""
-    if source not in {"kalshi", "kalshi_settlements"}:
+    if source not in {"kalshi", "kalshi_settlements", "ndfd"}:
         raise StoreError(f"Unexpected raw source {source!r}")
     seen = {}
     duplicates = 0
@@ -332,6 +333,110 @@ class Store:
                 for batch in pq.ParquetFile(self.root / relative).iter_batches(batch_size=8192):
                     for row in batch.to_pylist():
                         yield hour, table, row
+
+    def _forecast_manifest(self) -> dict:
+        path = self.root / "forecast-manifest.json"
+        manifest = json.loads(path.read_text()) if path.exists() else {"version": 1, "objects": {}}
+        if set(manifest) != {"version", "objects"} or manifest["version"] != 1:
+            raise StoreError("Invalid forecast manifest")
+        for entry in manifest["objects"].values():
+            relative = Path(entry["file"])
+            if relative.is_absolute() or ".." in relative.parts:
+                raise StoreError("Unsafe forecast shard path")
+        return manifest
+
+    def publish_forecasts(self, rows: list[NWSForecast]) -> bool:
+        """Publish one complete object's rows; equivalent reruns retain all bytes."""
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+
+        if not rows:
+            raise StoreError("Cannot publish an empty forecast object")
+        rows = sorted(
+            [NWSForecast.model_validate(r.model_dump()) for r in rows],
+            key=lambda r: (r.station, r.key, r.period_start),
+        )
+        if len({(r.station, r.key) for r in rows}) != 1:
+            raise StoreError("Forecast shard must contain one station and object")
+        if len({r.target_date for r in rows}) != len(rows):
+            raise StoreError("Duplicate climate day within forecast object")
+        if len({(r.lag_seconds, r.lag_report_sha256, r.object_sha256) for r in rows}) != 1:
+            raise StoreError("Inconsistent forecast provenance")
+        canonical = json.dumps(
+            [r.model_dump(mode="json") for r in rows], sort_keys=True, separators=(",", ":")
+        ).encode()
+        row_sha = hashlib.sha256(canonical).hexdigest()
+        identity = rows[0].station + "/" + rows[0].key
+        self.root.mkdir(parents=True, exist_ok=True)
+        with (self.root / ".forecast.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            manifest = self._forecast_manifest()
+            previous = manifest["objects"].get(identity)
+            if previous:
+                path = self.root / previous["file"]
+                if file_checksums(path)[2] != previous["sha256"]:
+                    raise StoreError("Forecast shard integrity mismatch")
+                if previous["row_sha256"] != row_sha:
+                    raise StoreError("Conflicting forecast object or lag provenance")
+                return False
+            fields = []
+            for name, field in NWSForecast.model_fields.items():
+                dtype = pa.string()
+                if name in {"filename_time", "available_at", "period_start", "period_end"}:
+                    dtype = pa.timestamp("us", tz="UTC")
+                elif name == "target_date":
+                    dtype = pa.date32()
+                elif field.annotation is int:
+                    dtype = pa.int64()
+                elif field.annotation is float:
+                    dtype = pa.float64()
+                fields.append(pa.field(name, dtype, nullable=False))
+            table = pa.Table.from_pylist([r.model_dump() for r in rows], schema=pa.schema(fields))
+            path = self.root / "shards" / (row_sha + ".parquet")
+            path.parent.mkdir(exist_ok=True)
+            temp = path.with_name("." + uuid.uuid4().hex + ".tmp")
+            try:
+                pq.write_table(table, temp, compression="zstd")
+                if not pq.read_table(temp).equals(table):
+                    raise StoreError("Forecast Parquet verification failed")
+                with temp.open("rb") as stream:
+                    os.fsync(stream.fileno())
+                os.replace(temp, path)
+                directory_fd = os.open(path.parent, os.O_RDONLY)
+                try:
+                    os.fsync(directory_fd)
+                finally:
+                    os.close(directory_fd)
+                manifest["objects"][identity] = {
+                    "file": str(path.relative_to(self.root)),
+                    "row_sha256": row_sha,
+                    "sha256": file_checksums(path)[2],
+                    "rows": len(rows),
+                    "available_at": rows[0].available_at.isoformat(),
+                }
+                atomic_json(self.root / "forecast-manifest.json", manifest)
+            finally:
+                temp.unlink(missing_ok=True)
+        return True
+
+    def get_forecasts(self, station: str, as_of: datetime) -> list[NWSForecast]:
+        as_of = aware_utc(as_of)
+        manifest = self._forecast_manifest()
+        files = [
+            str(self.root / entry["file"])
+            for identity, entry in sorted(manifest["objects"].items())
+            if identity.split("/", 1)[0] == station
+            and datetime.fromisoformat(entry["available_at"]) <= as_of
+        ]
+        if not files:
+            return []
+        rows = self._query(
+            """SELECT * FROM read_parquet(?, hive_partitioning=false)
+               WHERE station = ? AND available_at <= ?
+               ORDER BY filename_time, key, period_start""",
+            [files, station, as_of],
+        )
+        return [NWSForecast.model_validate(row) for row in rows]
 
     def get_market_snapshots(self, series: str, as_of: datetime) -> list[MarketSnapshot]:
         as_of = aware_utc(as_of)

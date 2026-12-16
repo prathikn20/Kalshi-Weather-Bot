@@ -1,4 +1,4 @@
-"""Strict Kalshi input and stored-record boundaries; all availability is fetch time."""
+"""Strict input and stored boundaries with explicit observation or inferred availability."""
 
 import re
 from datetime import UTC, date, datetime, timedelta
@@ -293,3 +293,53 @@ class OrderBookLevel(Provenance):
 class OrderBookSnapshot(Boundary):
     header: OrderBookHeader
     levels: list[OrderBookLevel]
+
+
+class NWSForecast(Boundary):
+    """Archived KNYC MaxT with explicit filename-based inferred availability."""
+
+    station: Nonempty
+    key: Nonempty
+    target_date: date
+    filename_time: UTCTimestamp
+    available_at: UTCTimestamp
+    lag_seconds: Annotated[int, Field(ge=0)]
+    lag_report: Nonempty
+    lag_report_sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+    period_start: UTCTimestamp
+    period_end: UTCTimestamp
+    kelvin: Annotated[float, Field(gt=150, lt=350, allow_inf_nan=False)]
+    fahrenheit: Annotated[float, Field(allow_inf_nan=False)]
+    native_fahrenheit: Int32
+    packing_quantum_k: Annotated[float, Field(gt=0, allow_inf_nan=False)]
+    cell_row: Annotated[int, Field(ge=0)]
+    cell_column: Annotated[int, Field(ge=0)]
+    cell_centre_latitude: Annotated[float, Field(ge=-90, le=90, allow_inf_nan=False)]
+    cell_centre_longitude: Annotated[float, Field(ge=-180, le=180, allow_inf_nan=False)]
+    object_sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+
+    @model_validator(mode="after")
+    def validate_forecast(self):
+        from kwb.parse.ndfd import ObjectInfo, native_fahrenheit
+
+        if self.station != "KNYC":
+            raise ValueError("Only KNYC is configured for this forecast table")
+        if self.filename_time != ObjectInfo(self.key, 1, "validation").filename_time:
+            raise ValueError("Filename timestamp differs from key")
+        if self.lag_seconds % 300 or self.available_at != self.filename_time + timedelta(
+            seconds=self.lag_seconds
+        ):
+            raise ValueError("Availability must equal filename_time plus recorded L")
+        if self.period_end - self.period_start != timedelta(hours=12):
+            raise ValueError("MaxT period must be twelve hours")
+        # KNYC climate days use UTC-5 year-round, the existing CLI convention.
+        begin = datetime.combine(self.target_date, datetime.min.time(), tzinfo=UTC) + timedelta(
+            hours=5
+        )
+        if not begin <= self.period_start < self.period_end <= begin + timedelta(days=1):
+            raise ValueError("Period is not contained in its KNYC standard-time climate day")
+        if self.fahrenheit != (self.kelvin - 273.15) * 1.8 + 32:
+            raise ValueError("Fahrenheit differs from Kelvin conversion")
+        if self.native_fahrenheit != native_fahrenheit(self.kelvin, self.packing_quantum_k):
+            raise ValueError("Native Fahrenheit differs from packing reconstruction")
+        return self

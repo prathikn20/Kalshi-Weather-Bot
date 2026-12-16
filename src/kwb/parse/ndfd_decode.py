@@ -87,7 +87,7 @@ def extract_points(message, obj: ObjectInfo, stations: Sequence[Station], *, lag
                 (kelvin - 273.15) * 1.8 + 32,
                 native,
                 quantum,
-                obj.issued_at + lag,
+                obj.filename_time + lag,
             )
     finally:
         message.flush_data()

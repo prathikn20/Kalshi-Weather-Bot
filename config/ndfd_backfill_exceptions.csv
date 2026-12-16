@@ -1,0 +1,3 @@
+climate_date,key,reason,evidence
+2020-04-16,,Archive begins after the 2020-04-15 18:00 UTC decision cutoff.,state/ndfd-survey-2026-12-15/report.json: leading gap ends at 2020-04-16 15:48 UTC; state/ndfd-backfill-2026-12-15/full/coverage.json
+2024-05-01,wmo/maxt/2024/04/30/YGUZ98_KWBN_202404301720,The third period (2024-05-02) fails native-Fahrenheit reconstruction; the complete object is rejected.,state/ndfd-backfill-2026-12-15/native-reconstruction-failure.json: 297.1000061035156 K; 75.11001098632818 F; packing interval contains no integer F

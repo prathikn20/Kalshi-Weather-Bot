@@ -1,0 +1,36 @@
+{
+  "note": "Complete real listing bodies and envelope fields from GCS archives; envelope JSON reserialized, body unchanged. Two adjacent cycles.",
+  "target": {
+    "censored_reason": null,
+    "delay_seconds": 480.980342,
+    "filename_time": "2026-11-13T06:47:00+00:00",
+    "first_seen_at": "2026-11-13T06:55:00.980342+00:00",
+    "key": "wmo/maxt/2026/11/13/YGUZ98_KWBN_202611130647"
+  },
+  "envelopes": [
+    {
+      "fixture": "2026-11-13T065000.883167Z.json.gz",
+      "original_source_id": "ndfd/2026-11-13/2026-11-13T065000.883167Z.json",
+      "original_envelope_sha256": "05c9d6a8248d774fbfc68743c274d8b9cc77b86e5e22c38186912728a5b15995",
+      "fixture_payload_sha256": "fbceb6ca2a2718220d5fa1cbd418f97607449ef706bfceb92a57b28e1d0912a5"
+    },
+    {
+      "fixture": "2026-11-13T065001.908850Z.json.gz",
+      "original_source_id": "ndfd/2026-11-13/2026-11-13T065001.908850Z.json",
+      "original_envelope_sha256": "0d4838f9d2aac00cf8a8ae345136a6ac9c56ac1e119d0bcb4958056fce483c37",
+      "fixture_payload_sha256": "92f940c8b932f5918d3c769b8d12591077dedbd1a5509eed386609b703bf29ff"
+    },
+    {
+      "fixture": "2026-11-13T065500.980342Z.json.gz",
+      "original_source_id": "ndfd/2026-11-13/2026-11-13T065500.980342Z.json",
+      "original_envelope_sha256": "07c5ed3450e92d86c7e3b723db529915bbe66bf77acf25c45a2180f64f1be75e",
+      "fixture_payload_sha256": "9c4e9a71105c77b29fa89bea7996a1900b10e73f25a10a295fda38a7e4579e30"
+    },
+    {
+      "fixture": "2026-11-13T065501.982980Z.json.gz",
+      "original_source_id": "ndfd/2026-11-13/2026-11-13T065501.982980Z.json",
+      "original_envelope_sha256": "a8bd4bdb13542bbc381c5e04e4854e81573e3c40a06107bbfd9953b1ee8ae554",
+      "fixture_payload_sha256": "be63fec97c0a0a546419fdd9113e5dffd9d7f6f16bf99ee0fab53a6dea66154a"
+    }
+  ]
+}

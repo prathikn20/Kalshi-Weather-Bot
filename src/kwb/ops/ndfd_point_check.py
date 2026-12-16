@@ -252,7 +252,7 @@ def main(argv=None):
     selection = select_objects(
         cache.list_objects(start - timedelta(days=8), end, snapshot="point-check-2026-11-15")
     )
-    objects = sorted(selection.selected, key=lambda o: o.issued_at, reverse=True)
+    objects = sorted(selection.selected, key=lambda o: o.filename_time, reverse=True)
     decoded, metadata, downloaded, records = {}, {}, set(), []
     grid = None
     for label in ("primary", "secondary"):
@@ -264,9 +264,9 @@ def main(argv=None):
             skipped = 0
             chosen = None
             for obj in objects:
-                if obj.issued_at + lag > as_of:
+                if obj.filename_time + lag > as_of:
                     continue
-                if obj.issued_at < datetime.combine(
+                if obj.filename_time < datetime.combine(
                     day, datetime.min.time(), tzinfo=UTC
                 ) - timedelta(days=7):
                     break
@@ -316,7 +316,7 @@ def main(argv=None):
                     decision=label,
                     fallback=forecast is not None and skipped > 0,
                     newer_issuances_without_period=skipped,
-                    issuance_age_hours=(as_of - forecast.obj.issued_at).total_seconds() / 3600
+                    issuance_age_hours=(as_of - forecast.obj.filename_time).total_seconds() / 3600
                     if forecast
                     else None,
                     key=forecast.obj.key if forecast else None,
