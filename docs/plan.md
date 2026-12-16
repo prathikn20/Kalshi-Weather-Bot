@@ -22,7 +22,7 @@ Each question ends with a one-line answer in `docs/decisions.md`.
 
 1. Answered (2026-11-13). Bracket structure: six-market integer-°F partitions (four inclusive two-integer brackets plus two strict tails) in every KX event, both CLI and TWC periods. `notebooks/03_market_structure.ipynb`.
 2. Answered (2026-11-13). Climate day: NWS CLI uses local standard time year-round; TWC's window is not established.
-3. Kalshi API: what history it returns (trades, candles, settled markets, order books) and rate limits.
+3. Partly answered (2026-12-15). Kalshi serves settled markets, trades and candlesticks (1, 60 and 1,440 minutes, with YES bid and ask) for past markets; its documentation lists no past order books. Public unauthenticated rate limits are undocumented.
 4. Deferred to January 2027 with Baseline 2 (2026-11-13). GEFS on AWS Open Data: contents, how far back, and the measured delay from run initialization to files appearing.
 5. Answered. Whether an archive of past NWS forecasts exists: AWS NDFD (`noaa-ndfd-pds`), evaluated in `notebooks/02_nws_forecast_archive.ipynb` (2026-11-13, source switch).
 6. Answered (2026-11-15, superseding 2026-11-13). City choice: New York City (KXHIGHNY, KNYC). Los Angeles led on volume but failed the pre-registered KLAX NDFD check on MAE; it is the first candidate when cities are added.
@@ -44,7 +44,7 @@ Done when a DuckDB query returns, for any past moment in the collection window, 
 
 Backfill NDFD MaxT and IEM CLI highs (ASOS history is deferred to Phase 3). Point extraction (PR #21) selects the CONUS grid and each station's cell; the first city is NYC (KNYC) after the KLAX check (2026-11-15). Baseline 1: bias-corrected NWS with a spread, using NWS forecasts from the AWS NDFD archive for both backfill and live. Baseline 2 (GEFS member counting) is deferred to January 2027 with Phase 3 (2026-11-13); the Phase 2 target needs only Baseline 1. Build `eval/scoring.py` (CRPS, per-bracket Brier, reliability diagrams) before any neural work.
 
-Done when there is a number for whether Baseline 1 beats market-implied probabilities on collected days. Target: mid-January 2027 (moved 2026-12-15; the mid-December date was self-set, not an application deadline).
+Done when there is a number for whether Baseline 1 beats market-implied probabilities on collected days. Target: mid-January 2027 (moved 2026-12-15; the mid-December date was self-set, not an application deadline). Met (2026-12-16, PR #31): the market beats Baseline 1 on 51 collected days.
 
 ## Phase 3: neural post-processor (January to February 2027)
 

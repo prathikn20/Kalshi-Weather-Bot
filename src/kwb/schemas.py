@@ -481,3 +481,95 @@ class Bracket(Boundary):
         if self.lower is not None and self.upper is not None and self.lower > self.upper:
             raise ValueError("Bracket bounds are reversed")
         return self
+
+
+class HistoricalQuoteOHLCInput(Boundary):
+    open: Price
+    low: Price
+    high: Price
+    close: Price
+
+
+class HistoricalTradeOHLCInput(Boundary):
+    open: Price | None
+    low: Price | None
+    high: Price | None
+    close: Price | None
+    mean: Price | None
+    previous: Price | None
+
+
+class LiveQuoteOHLCInput(Boundary):
+    open_dollars: Price
+    low_dollars: Price
+    high_dollars: Price
+    close_dollars: Price
+
+
+class LiveTradeOHLCInput(Boundary):
+    open_dollars: Price | None = None
+    low_dollars: Price | None = None
+    high_dollars: Price | None = None
+    close_dollars: Price | None = None
+    mean_dollars: Price | None = None
+    previous_dollars: Price | None = None
+    min_dollars: Price | None = None
+    max_dollars: Price | None = None
+
+
+class HistoricalCandleInput(Boundary):
+    end_period_ts: int
+    yes_bid: HistoricalQuoteOHLCInput
+    yes_ask: HistoricalQuoteOHLCInput
+    price: HistoricalTradeOHLCInput
+    volume: FixedPoint
+    open_interest: FixedPoint
+
+
+class LiveCandleInput(Boundary):
+    end_period_ts: int
+    yes_bid: LiveQuoteOHLCInput
+    yes_ask: LiveQuoteOHLCInput
+    price: LiveTradeOHLCInput
+    volume_fp: FixedPoint
+    open_interest_fp: FixedPoint
+
+
+class HistoricalCandleResponseInput(Boundary):
+    ticker: Nonempty
+    candlesticks: list[HistoricalCandleInput]
+
+
+class LiveCandleResponseInput(Boundary):
+    ticker: Nonempty
+    candlesticks: list[LiveCandleInput]
+
+
+class MarketCandle(Boundary):
+    ticker: Nonempty
+    series_ticker: Nonempty
+    event_ticker: Nonempty
+    target_date: date
+    end_period_at: UTCTimestamp
+    period_interval: Literal[1]
+    yes_bid_dollars: Price
+    yes_ask_dollars: Price
+    available_at: UTCTimestamp
+    availability_basis: Literal["period_end_plus_60s"]
+    requested_at: UTCTimestamp
+    received_at: UTCTimestamp
+    source_id: Nonempty
+    source_sha256: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+    tier: Literal["historical", "live"]
+
+    @model_validator(mode="after")
+    def candle_availability_is_inferred_from_period_end(self):
+        if self.available_at != self.end_period_at + timedelta(seconds=60):
+            raise ValueError("Candle availability must equal period end plus sixty seconds")
+        if self.end_period_at.second or self.end_period_at.microsecond:
+            raise ValueError("Candle period must end on a minute boundary")
+        if self.requested_at > self.received_at:
+            raise ValueError("Candle receipt precedes request")
+        if self.event_ticker != self.ticker.rsplit("-", 1)[0]:
+            raise ValueError("Candle event identity mismatch")
+        return self

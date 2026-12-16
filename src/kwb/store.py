@@ -32,6 +32,7 @@ import zstandard
 from kwb.schemas import (
     ClimateHigh,
     Envelope,
+    MarketCandle,
     MarketSnapshot,
     NWSForecast,
     OrderBookHeader,
@@ -254,7 +255,7 @@ def read_envelopes(
     paths: Iterable[Path], *, source: str = "kalshi"
 ) -> tuple[list[RawEnvelope], int]:
     """Read one hour, deduplicating decompressed envelope identities, not bodies."""
-    if source not in {"kalshi", "kalshi_settlements", "ndfd", "iem_cli"}:
+    if source not in {"kalshi", "kalshi_settlements", "ndfd", "iem_cli", "kalshi_candles"}:
         raise StoreError(f"Unexpected raw source {source!r}")
     seen = {}
     duplicates = 0
@@ -336,6 +337,139 @@ class Store:
                 for batch in pq.ParquetFile(self.root / relative).iter_batches(batch_size=8192):
                     for row in batch.to_pylist():
                         yield hour, table, row
+
+    def _candle_manifest(self):
+        path = self.root / "candle-manifest.json"
+        manifest = json.loads(path.read_text()) if path.exists() else {"version": 1, "sources": {}}
+        if set(manifest) != {"version", "sources"} or manifest["version"] != 1:
+            raise StoreError("Invalid candle manifest")
+        for entry in manifest["sources"].values():
+            relative = Path(entry["file"])
+            if relative.is_absolute() or ".." in relative.parts:
+                raise StoreError("Unsafe candle shard path")
+        return manifest
+
+    def publish_market_candles(self, rows: list[MarketCandle]) -> bool:
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+
+        if not rows:
+            raise StoreError("Cannot publish empty candle shard")
+        rows = sorted(
+            [MarketCandle.model_validate(r.model_dump()) for r in rows],
+            key=lambda r: r.end_period_at,
+        )
+        if len({(r.source_id, r.source_sha256, r.ticker, r.target_date) for r in rows}) != 1:
+            raise StoreError("A candle shard must describe one raw response and market")
+        if len({r.end_period_at for r in rows}) != len(rows):
+            raise StoreError("Duplicate candle period")
+        canonical = json.dumps([r.model_dump(mode="json") for r in rows], sort_keys=True).encode()
+        row_sha = hashlib.sha256(canonical).hexdigest()
+        self.root.mkdir(parents=True, exist_ok=True)
+        with (self.root / ".candles.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            manifest = self._candle_manifest()
+            if rows[0].source_id in manifest["sources"]:
+                old = manifest["sources"][rows[0].source_id]
+                if (
+                    old["row_sha256"] != row_sha
+                    or file_checksums(self.root / old["file"])[2] != old["sha256"]
+                ):
+                    raise StoreError("Conflicting candle source or shard bytes")
+                return False
+            existing = {
+                r.end_period_at: r
+                for r in self.get_event_candle_history(
+                    rows[0].series_ticker, rows[0].target_date, datetime.max.replace(tzinfo=UTC)
+                )
+                if r.ticker == rows[0].ticker
+            }
+            for row in rows:
+                old = existing.get(row.end_period_at)
+                if old and (old.yes_bid_dollars, old.yes_ask_dollars) != (
+                    row.yes_bid_dollars,
+                    row.yes_ask_dollars,
+                ):
+                    raise StoreError("Overlapping candle periods disagree")
+            relative = Path("candles") / (row_sha + ".parquet")
+            (self.root / relative).parent.mkdir(parents=True, exist_ok=True)
+            fields = []
+            for name in MarketCandle.model_fields:
+                dtype = pa.timestamp("us", tz="UTC") if name.endswith("_at") else pa.string()
+                if name == "target_date":
+                    dtype = pa.date32()
+                if name == "period_interval":
+                    dtype = pa.int64()
+                fields.append(pa.field(name, dtype))
+            table = pa.Table.from_pylist([r.model_dump() for r in rows], schema=pa.schema(fields))
+            tmp = self.root / (str(relative) + ".tmp")
+            pq.write_table(table, tmp)
+            os.replace(tmp, self.root / relative)
+            manifest["sources"][rows[0].source_id] = {
+                "file": str(relative),
+                "row_sha256": row_sha,
+                "sha256": file_checksums(self.root / relative)[2],
+                "target_date": str(rows[0].target_date),
+                "source_sha256": rows[0].source_sha256,
+            }
+            atomic_json(self.root / "candle-manifest.json", manifest)
+            return True
+
+    def _read_candles(self, series, as_of, *, target_date=None, latest=True):
+        as_of = aware_utc(as_of)
+        files = [
+            str(self.root / e["file"])
+            for e in self._candle_manifest()["sources"].values()
+            if target_date is None or e["target_date"] == str(target_date)
+        ]
+        if not files:
+            return []
+        sql = (
+            "SELECT * FROM read_parquet(?, hive_partitioning=false) "
+            "WHERE series_ticker = ? AND available_at <= ?"
+        )
+        # First deduplicate shared inclusive chunk boundaries, preserving an
+        # actual raw provenance row, then optionally choose the latest period.
+        sql += (
+            " QUALIFY row_number() OVER (PARTITION BY ticker"
+            + ("" if latest else ", end_period_at")
+            + " ORDER BY end_period_at DESC, received_at DESC, source_id DESC) = 1 "
+            "ORDER BY ticker, end_period_at"
+        )
+        return [MarketCandle.model_validate(r) for r in self._query(sql, [files, series, as_of])]
+
+    def get_market_candles(self, series: str, as_of: datetime) -> list[MarketCandle]:
+        return self._read_candles(series, as_of)
+
+    def get_event_candles(self, series, target_date, as_of):
+        return self._read_candles(series, as_of, target_date=target_date)
+
+    def get_event_candle_history(self, series, target_date, as_of):
+        return self._read_candles(series, as_of, target_date=target_date, latest=False)
+
+    def get_event_market_history(self, series, target_date, start, as_of):
+        start, as_of = aware_utc(start), aware_utc(as_of)
+        if start > as_of:
+            raise StoreError("History start must not be after as_of")
+        manifest = self._manifest()
+        manifest = {
+            **manifest,
+            "hours": {
+                h: e
+                for h, e in manifest["hours"].items()
+                if start.date().isoformat() <= h[:10] <= as_of.date().isoformat()
+            },
+        }
+        files = self._files(manifest, "market_snapshots", as_of)
+        if not files:
+            return []
+        rows = self._query(
+            "SELECT * FROM read_parquet(?, hive_partitioning=false) "
+            "WHERE series_ticker = ? AND target_date = ? "
+            "AND available_at >= ? AND available_at <= ? ORDER BY available_at, ticker, source_id",
+            [files, series, target_date, start, as_of],
+        )
+        return [MarketSnapshot.model_validate(r) for r in rows]
 
     def _forecast_manifest(self) -> dict:
         path = self.root / "forecast-manifest.json"

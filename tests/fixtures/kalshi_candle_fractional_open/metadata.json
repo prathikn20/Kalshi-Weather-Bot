@@ -1,0 +1,47 @@
+{
+  "KXHIGHNY-26JUL31-B82.5": {
+    "available_at": "2026-12-13T18:34:10.481587Z",
+    "available_date": "2026-12-13",
+    "bounds_source": "structured",
+    "cap_strike": 83,
+    "close_time": "2026-08-01T04:59:00Z",
+    "created_time": "2026-07-30T15:20:36.120365Z",
+    "decision_at": "2026-07-30T18:00:00+00:00",
+    "event_ticker": "KXHIGHNY-26JUL31",
+    "expiration_value": "85.00",
+    "floor_strike": 82,
+    "label": "no",
+    "label_status": "labeled",
+    "lower_bound_f": 82,
+    "lower_inclusive": true,
+    "market_type": "binary",
+    "open_time": "2026-07-30T15:25:32.967579Z",
+    "price_level_structure": "linear_cent",
+    "price_ranges": [
+      {
+        "end": "1.0000",
+        "start": "0.0000",
+        "step": "0.0100"
+      }
+    ],
+    "requested_at": "2026-12-13T18:34:10.150432Z",
+    "result": "no",
+    "rules_primary": "If the highest temperature recorded in Central Park, New York for July 31, 2026 as reported by the National Weather Service's Climatological Report (Daily), is between 82-83\u00b0, then the market resolves to Yes.",
+    "rules_secondary": "Not all weather data is the same. While checking a source like AccuWeather or Google Weather may help guide your decision, the official and final value used to determine this market is the highest temperature as reported by the corresponding NWS Climatological Report (Daily) linked in the rules above. Preliminary NWS reporting and measurement methods may be subject to underlying rounding and conversion nuances. Traders should exercise caution when interpreting preliminary NWS data.",
+    "series_ticker": "KXHIGHNY",
+    "settlement_bounds_type": "default",
+    "settlement_floor_dollars": null,
+    "settlement_ts": "2026-08-01T12:01:10.940990Z",
+    "settlement_value_dollars": "0.0000",
+    "source_id": "kalshi_settlements/2026-12-13/2026-12-13T183410.481587Z.json",
+    "source_sha256": "dfdb362350c622c39bfa1a24f1f531a059b95db61ca73933e00fc8328022bb72",
+    "status": "finalized",
+    "strike_type": "between",
+    "target_date": "2026-07-31",
+    "ticker": "KXHIGHNY-26JUL31-B82.5",
+    "tier": "historical",
+    "updated_time": "2026-08-01T12:01:10.962680Z",
+    "upper_bound_f": 83,
+    "upper_inclusive": true
+  }
+}

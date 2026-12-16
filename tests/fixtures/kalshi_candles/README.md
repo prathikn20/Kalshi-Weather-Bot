@@ -1,0 +1,1 @@
+Real unauthenticated 20-request pilot responses from2026-12-16; first/last candles retained, all candle fields unchanged. Original envelopes and receipts under main raw/kalshi_candles. Historical/live contracts: https://docs.kalshi.com/api-reference/historical/get-historical-market-candlesticks.md and https://docs.kalshi.com/api-reference/market/get-market-candlesticks.md .
