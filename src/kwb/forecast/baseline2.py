@@ -2,7 +2,7 @@
 
 from collections import defaultdict
 from dataclasses import asdict, dataclass
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from math import ceil, erfc, exp, floor, inf, isfinite, log, pi, sqrt
 from statistics import fmean, stdev
 
@@ -204,12 +204,13 @@ def fit_emos(training_rows, feature_names):
     )
 
 
-def nbm_row(rows, target, as_of, product):
+def nbm_row(rows, target, as_of, product, *, station="KNYC"):
     allowed = (13, 7) if product == "NBP" else (17, 16, 15, 14, 13, 12)
     visible = [
         r
         for r in rows
         if r.available_at <= as_of
+        and r.station == station
         and r.target_date == target
         and r.cycle_at.date() == target - timedelta(days=1)
         and r.cycle_at.hour in allowed
@@ -223,6 +224,20 @@ def nbm_row(rows, target, as_of, product):
     return chosen[0]
 
 
+def overnight_max(row):
+    from kwb.stations import climate_bounds
+
+    start, _end = climate_bounds(row.station, row.target_date)
+    noon = datetime.combine(row.target_date, datetime.min.time(), UTC) + timedelta(hours=12)
+    return max(
+        getattr(row, f"tmp_{hour:02}")
+        for hour in (6, 9, 12)
+        if start
+        <= datetime.combine(row.target_date, datetime.min.time(), UTC) + timedelta(hours=hour)
+        <= noon
+    )
+
+
 class Baseline2:
     def __init__(self, nbm_store, forecast_store, climate_store, config):
         self.nbm_store, self.forecast_store, self.climate_store = (
@@ -234,16 +249,16 @@ class Baseline2:
         self.last_training_ledger = []
         self.last_all_zero_excess = False
 
-    def features(self, day, nbp, nbs, ndfd):
+    def features(self, day, nbp, nbs, ndfd, *, station="KNYC"):
         cutoff = decision_time(day)
         names = set(self.config.inputs)
         values = {}
         if self.config.family in {"raw", "emos"} or "p50" in names:
-            row = nbm_row(nbp.get(day, ()), day, cutoff, "NBP")
+            row = nbm_row(nbp.get(day, ()), day, cutoff, "NBP", station=station)
             values.update(txnmn=row.txnmn, txnsd=row.txnsd, p50=row.txnp5)
         if names & {"txn", "overnight_max", "excess"}:
-            row = nbm_row(nbs.get(day, ()), day, cutoff, "NBS")
-            overnight = max(row.tmp_06, row.tmp_09, row.tmp_12)
+            row = nbm_row(nbs.get(day, ()), day, cutoff, "NBS", station=station)
+            overnight = overnight_max(row)
             values.update(
                 txn=row.txn,
                 overnight_max=max(row.txn, overnight),
@@ -268,7 +283,7 @@ class Baseline2:
             for row in accessor(station, as_of):
                 if row.available_at <= as_of:
                     grouped[row.target_date].append(row)
-        current = self.features(target_date, nbp, nbs, ndfd)
+        current = self.features(target_date, nbp, nbs, ndfd, station=station)
         if self.config.family == "raw":
             return IntegerNormalHigh(
                 float(current["txnmn"]), float(max(current["txnsd"], 1)), float(current["txnmn"]), 0
@@ -286,7 +301,7 @@ class Baseline2:
                 )
                 continue
             try:
-                values = self.features(day, nbp, nbs, ndfd)
+                values = self.features(day, nbp, nbs, ndfd, station=station)
             except NoPrediction as error:
                 self.last_training_ledger.append({"day": str(day), "reason": str(error)})
                 continue

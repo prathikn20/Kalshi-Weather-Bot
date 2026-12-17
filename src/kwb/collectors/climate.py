@@ -5,8 +5,10 @@ No numeric public quota is documented; requests are conservatively spaced 1 s.
 """
 
 import argparse
+import fcntl
 import gzip
 import json
+import os
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -15,6 +17,8 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 from kwb.collectors.raw import body_fields
+from kwb.ops.download_budget import TaskDiskBudget
+from kwb.store import atomic_json, read_envelopes
 
 URL = "https://mesonet.agron.iastate.edu/json/cli.py"
 
@@ -25,14 +29,36 @@ class ClimateCollector:
     ):
         self.raw_root = Path(raw_root)
         self.open_url, self.now, self.sleep = open_url, now, sleep
+        self.budget = TaskDiskBudget.from_environment()
 
     def collect(self, station, years):
+        self.raw_root.mkdir(parents=True, exist_ok=True)
+        with (self.raw_root / ".collection.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return self._collect(station, years)
+
+    def _collect(self, station, years):
+        raw, _ = read_envelopes(sorted(self.raw_root.glob("*/*.json.gz")), source="iem_cli")
+        completed = {}
+        for row in raw:
+            env = row.envelope
+            if env.request_url == URL and env.http_status == 200:
+                identity = env.request_params["station"], env.request_params["year"]
+                completed.setdefault(identity, Path(row.locator))
         paths = []
-        for index, year in enumerate(years):
-            if index:
-                self.sleep(1)
+        for year in years:
+            if (station, year) in completed:
+                paths.append(completed[station, year])
+                continue
+            clock = self.raw_root / ".last_request.json"
+            if clock.exists():
+                last = datetime.fromisoformat(json.loads(clock.read_text())["requested_at"])
+                self.sleep(max(0, 1 - (self.now() - last).total_seconds()))
+            if self.budget:
+                self.budget.check(8_000_000)
             params = {"station": station, "year": year}
             requested = self.now()
+            atomic_json(clock, {"requested_at": requested.isoformat()})
             request = Request(
                 URL + "?" + urlencode(params),
                 headers={
@@ -57,8 +83,16 @@ class ClimateCollector:
             directory = self.raw_root / received.date().isoformat()
             directory.mkdir(parents=True, exist_ok=True)
             path = directory / (received.strftime("%Y-%m-%dT%H%M%S.%fZ") + ".json.gz")
-            with path.open("xb") as stream:
-                stream.write(gzip.compress(json.dumps(envelope).encode()))
+            payload = gzip.compress(json.dumps(envelope).encode())
+            if self.budget:
+                self.budget.check(2 * len(payload))
+            temporary = path.with_suffix(".partial")
+            with temporary.open("xb") as stream:
+                stream.write(payload)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.link(temporary, path)
+            temporary.unlink()
             paths.append(path)
             if status != 200:
                 raise ValueError(f"{path}: HTTP {status}")

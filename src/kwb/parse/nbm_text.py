@@ -27,9 +27,9 @@ class MissingInput(ValueError):
     """A documented missing cell or row makes this product unusable."""
 
 
-def isolate_card(body, *, at_object_end=False):
+def isolate_card(body, *, at_object_end=False, station="KNYC"):
     headers = list(HEADER.finditer(body))
-    matches = [(i, h) for i, h in enumerate(headers) if h[1] == b"KNYC"]
+    matches = [(i, h) for i, h in enumerate(headers) if h[1] == station.encode("ascii")]
     if len(matches) != 1:
         raise CardNotIsolated("range does not contain exactly one KNYC header")
     i, header = matches[0]
@@ -56,11 +56,14 @@ def cell(line, start):
     return number
 
 
-def parse_card(raw: NBMTextRaw, target_date: date) -> NBPForecast | NBSForecast:
+def parse_card(raw: NBMTextRaw, target_date: date, *, station="KNYC") -> NBPForecast | NBSForecast:
     body = base64.b64decode(raw.body_base64, validate=True)
     if hashlib.sha256(body).hexdigest() != raw.source_sha256:
         raise ValueError("Range body hash disagrees")
-    card, start, end = isolate_card(body, at_object_end=raw.range_end + 1 == raw.object.object_size)
+    expected_station = station
+    card, start, end = isolate_card(
+        body, at_object_end=raw.range_end + 1 == raw.object.object_size, station=expected_station
+    )
     header = HEADER.match(card)
     station, token, product, day, hour = [
         g.decode() if g is not None else None for g in header.groups()
@@ -69,7 +72,7 @@ def parse_card(raw: NBMTextRaw, target_date: date) -> NBPForecast | NBSForecast:
         raise ValueError("Malformed printed header version")
     version = token[1:] if token is not None else None
     cycle = datetime.strptime(day + " " + hour, "%m/%d/%Y %H%M").replace(tzinfo=UTC)
-    if station != "KNYC" or product != raw.object.product or cycle != raw.object.cycle_at:
+    if station != expected_station or product != raw.object.product or cycle != raw.object.cycle_at:
         raise ValueError("Card header disagrees with object key")
     lines = card.splitlines()
     rows = {}
@@ -115,7 +118,11 @@ def parse_card(raw: NBMTextRaw, target_date: date) -> NBPForecast | NBSForecast:
         received_at=raw.received_at,
         available_at=raw.object.last_modified + timedelta(minutes=5),
         availability_basis="s3_last_modified_plus_5m",
-        source_id=raw.source_sha256,
+        source_id=(
+            "survey-archive-receipt-missing:" + raw.archive_source_sha256
+            if raw.original_client_receipt_missing
+            else raw.source_sha256
+        ),
         source_sha256=raw.source_sha256,
         card_start=raw.range_start + start,
         card_end=raw.range_start + end - 1,
@@ -140,7 +147,7 @@ def parse_card(raw: NBMTextRaw, target_date: date) -> NBPForecast | NBSForecast:
     return NBSForecast(**common, **values)
 
 
-def replay(raw_store, output_store, *, collector=None):
+def replay(raw_store, output_store, *, collector=None, station="KNYC"):
     """Reconstruct every complete archived card; incomplete search ranges stay raw."""
     from email.utils import parsedate_to_datetime
 
@@ -155,7 +162,7 @@ def replay(raw_store, output_store, *, collector=None):
         start, end = saved["range"]
         size = int(saved["headers"]["content-range"].split("/")[1])
         try:
-            isolate_card(body, at_object_end=end + 1 == size)
+            isolate_card(body, at_object_end=end + 1 == size, station=station)
         except CardNotIsolated:
             skipped += 1
             continue
@@ -185,7 +192,7 @@ def replay(raw_store, output_store, *, collector=None):
         if identity in completed:
             continue
         try:
-            row = parse_card(raw, cycle.date() + timedelta(days=1))
+            row = parse_card(raw, cycle.date() + timedelta(days=1), station=station)
         except MissingInput:
             skipped += 1
             continue
@@ -195,6 +202,8 @@ def replay(raw_store, output_store, *, collector=None):
             from kwb.store import atomic_json
 
             digest = hashlib.sha256((obj.key + obj.etag).encode()).hexdigest()
+            if station != "KNYC":
+                digest = station + "-" + digest
             atomic_json(
                 collector.state_root / "cards" / (digest + ".json"), raw.model_dump(mode="json")
             )

@@ -20,7 +20,7 @@ def target_dates(start=START, end=END):
     return [start + timedelta(days=i) for i in range((end - start).days + 1)]
 
 
-def choose_day(collector, store, product, day, hint=None):
+def choose_day(collector, store, product, day, hint=None, *, station="KNYC"):
     cutoff = datetime.combine(day - timedelta(days=1), datetime.min.time(), UTC) + timedelta(
         hours=18
     )
@@ -35,8 +35,12 @@ def choose_day(collector, store, product, day, hint=None):
             ledger.append(dict(cycle=cycle.isoformat(), reason="upload unavailable at decision"))
             continue
         try:
-            raw = collector.fetch_card(obj, hint_offset=hint)
-            row = parse_card(raw, day)
+            if station == "KNYC":
+                raw = collector.fetch_card(obj, hint_offset=hint)
+                row = parse_card(raw, day)
+            else:
+                raw = collector.fetch_card(obj, hint_offset=hint, station=station)
+                row = parse_card(raw, day, station=station)
         except (CardNotIsolated, MissingInput) as error:
             ledger.append(
                 dict(
