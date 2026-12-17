@@ -21,3 +21,47 @@ Centered bootstrap p-values use the predeclared finite-resample correction. Mode
 The implementation shares the original cohort, validity, gate and scoring loops. Station and series keyword arguments keep NYC defaults; the quote-only reference shares the collected cohort generator. Date block sampling is shared with the original bootstrap without changing its arithmetic, seed or market verdicts.
 
 Provider reference: [event candlesticks](https://docs.kalshi.com/api-reference/events/get-event-candlesticks.md). Task results and complete mutation transcripts are recorded in `state/phase3-cities/report.md` and adjacent ledgers.
+
+## Recorded results
+
+All six new cities passed the input audit and both candle gates; zero cities were dropped. The city rules were first committed as `38616fdcbac61bbbea04dc05e91b601744a2bc8f`, and the analysis ran once at `9b6f8596be125e909b33f7eb7d0b10d77d23b453`. Every frozen prediction/report file passed its checksum and read-only audit. No production source or configuration changed after the first new-city test look.
+
+Validation sanity used the two fixed recipes on common dates and selected nothing:
+
+| Station | Common days | Baseline 1 CRPS | Baseline 2 CRPS |
+|---|---:|---:|---:|
+| KAUS | 1268 | 1.564720 | 1.340448 |
+| KMDW | 1271 | 1.796472 | 1.454699 |
+| KDEN | 1270 | 1.782126 | 1.643612 |
+| KLAX | 1266 | 1.592976 | 1.388099 |
+| KMIA | 1265 | 0.972734 | 0.824914 |
+| KPHL | 1270 | 1.467517 | 1.215917 |
+
+**Primary result: blending hurts.** The earlier-date fit chose model weight **0.36**, while the uniform control chose **0.00**. Across **346** evaluation dates in 2026, mean market Brier was **0.108499786**. Blend minus market Brier was **+0.001259852**, with a 95% interval **[+0.000395384, +0.002112821]**: **[+0.3644%, +1.9473%]** of the market mean. The control equals the market, so the blend-minus-control contrast is identical. The model supplied no added weather information under this predeclared test.
+
+The fitting sample was 391 dates and 2,003 city-days, ending 2025-12-31. The fixed three-city evaluation rule excluded 2026-01-12 and 2026-01-13; both had only two scored cities. No sample, weight grid or threshold was changed after the result.
+
+Standalone candle Brier also favors the market after the separate city Holm adjustment in five cities; Miami is not distinguishable:
+
+| Station | Days | Model Brier | Market Brier | Model minus market 95% interval | Holm p |
+|---|---:|---:|---:|---|---:|
+| KAUS | 678 | 0.122711638 | 0.114980769 | [+0.003803708, +0.011882689] | 0.000799920 |
+| KMDW | 689 | 0.123903899 | 0.117021592 | [+0.003688975, +0.010207548] | 0.000599940 |
+| KDEN | 677 | 0.124725180 | 0.117569351 | [+0.004036376, +0.010296644] | 0.000599940 |
+| KLAX | 643 | 0.121133261 | 0.108565392 | [+0.008478969, +0.016756194] | 0.000599940 |
+| KMIA | 682 | 0.101503780 | 0.099972254 | [-0.002514886, +0.005629351] | 0.451354865 |
+| KPHL | 679 | 0.125190995 | 0.115011828 | [+0.006572152, +0.013891145] | 0.000599940 |
+
+On collected Brier, the market beats Austin, Chicago, Miami and Philadelphia after Holm; Denver and Los Angeles are not distinguishable. On secondary RPS, the market beats all six on collected days and five on candle history, with Miami again not distinguishable on candles. No model beats the market in an adjusted A comparison.
+
+No secondary city blend shows added weather information after the conjunction/Holm correction. Earlier-date city model weights were AUS 0.42, CHI 0.41, DEN 0.14, LAX 0.12, MIA 0.61 and PHIL 0.15; every uniform weight was zero. These are secondary results and do not replace the shared primary test.
+
+NYC remains description only, from its original already-examined frozen panel: model weight 0.03, control weight 0.00, 346 evaluation dates, mean Brier 0.107575088 for the blend versus 0.107463668 for the market. It entered no new-city inference family. Every published NYC value, daily score and ledger through PR 35 replayed exactly except run timestamps.
+
+The all-zero excess case occurred in 279 Denver and 1,268 Los Angeles validation fits, and in all 782 Los Angeles test fits. Its coefficient stayed zero with a minimum-norm start, and it created no exclusion. The full counts, input/gate exclusions, quarterly market Brier, quarterly model error and fixed NBM 5.0 split are in `state/phase3-cities/report.md`, alongside every per-day ledger.
+
+Acquisition retained 25,015 historical/cutoff raw responses and 408 event/pilot responses. Both complete request-plan reruns made zero HTTP requests and preserved their raw archives and ledgers. The final strict publication replay contained 25,386 candle responses and 2,349,079 rows, including 372 event ranges, with no errors. No Kalshi 429 occurred; filesystem growth high-water remained 5,715,681,280 bytes, below 8 GB.
+
+Validation: 1,019 tests passed with both local real oracles enabled, Ruff and formatting passed, and all 37 deliberate production mutations failed and passed after exact restoration. The fresh environment without `ndfd` imported every module with NumPy and SciPy absent; an eager-import mutation failed there. Complete proof transcripts and the separate PR 1 preservation proofs remain under the task state directory.
+
+Under the predeclared next-step rule, this result points to changing decision time or inputs before adding model complexity. It does not trigger fees or decision-layer work.
