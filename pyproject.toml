@@ -27,6 +27,7 @@ dev = [
     "ruff",
 ]
 ndfd = [
+    "scipy==1.18.0",
     "grib2io==2.8.2",
     "pyproj==3.8.0",
     "shapely==2.1.2",

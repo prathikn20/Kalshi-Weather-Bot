@@ -104,6 +104,9 @@ One line per decision: date, decision, reason. Newest at the bottom. Append-only
 - 2026-12-16: NBM availability is the S3 object's LastModified + 5 minutes. A re-upload can only move LastModified later, so this can lose a day but cannot make a forecast visible early. Cycle time is never used as availability.
 - 2026-12-16: NBM's maximum covers 12:00 UTC on D to 06:00 UTC on D+1, but the climate day starts at 05:00 UTC, so it misses highs set overnight. NBS temperatures at 06, 09 and 12 UTC are kept as a separate input for those days.
 
+- 2026-12-16: Baseline 2 replaces GEFS member counting as the second baseline. It is chosen on validation CRPS from 13 fixed candidates built on NBM text, including EMOS, a regression that predicts both the mean and the spread and the usual reference for neural post-processing (Rasp and Lerch, 2018). A neural model must beat it to justify its complexity.
+- 2026-12-16: Every model gets one test scoring, after its config is committed. Baseline 1 was the first look at the 2024-10-24 to 2026-12-14 test period and Baseline 2 is the second. Repeated looks slowly turn a test set into a validation set, so later claims also need target dates after 2026-12-14, which no model has been scored on.
+
 ## Open (answer during the spike)
 
 - Settlement value: how TWC's reported maximum relates to the NWS CLI value, and when KX* series switched: answered 2026-11-12 (refines 2026-11-07).
