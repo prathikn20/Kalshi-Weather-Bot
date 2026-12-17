@@ -1,7 +1,9 @@
 """Task-only disk and rate policies preserve the legacy collector contract."""
 
 import json
+import sys
 from datetime import UTC, datetime, timedelta
+from http.client import IncompleteRead
 
 import pytest
 
@@ -9,6 +11,44 @@ from kwb.collectors.kalshi_candles import BASE, CandleCollector
 from kwb.collectors.kalshi_task_policy import KalshiTaskPolicy, KalshiTaskStopped
 from kwb.ops.download_budget import TaskDiskBudget
 from kwb.store import read_envelopes
+
+
+def test_an_incomplete_http_body_resumes_the_fixed_raw_plan_without_marking_it_complete(
+    tmp_path, monkeypatch
+):
+    import kwb.ops.cities_candle_raw as module
+
+    state = tmp_path / "state/phase3-cities"
+    state.mkdir(parents=True)
+    (state / "candle-request-plan.json").write_text(
+        json.dumps(dict(runner_commit="fixed", historical=[dict(url="fixture", params={})]))
+    )
+    monkeypatch.setattr(
+        sys, "argv", ["cities_candle_raw", "--root", str(tmp_path), "--stage", "collect"]
+    )
+    monkeypatch.setattr(
+        module.subprocess,
+        "check_output",
+        lambda args, **kwargs: "" if "status" in args else "fixed\n",
+    )
+    calls, sleeps = [], []
+
+    class Collector:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def collect(self, plan):
+            calls.append(plan)
+            if len(calls) == 1:
+                raise IncompleteRead(b"")
+            return []
+
+    monkeypatch.setattr(module, "CandleCollector", Collector)
+    monkeypatch.setattr(module.time, "sleep", sleeps.append)
+    module.main()
+    assert len(calls) == 2 and calls[0] == calls[1]
+    assert sleeps == [30]
+    assert json.loads((state / "candle-status.json").read_bytes())["status"] == "complete"
 
 
 class Clock:
@@ -36,6 +76,22 @@ class Response:
 
     def read(self):
         return json.dumps({"status": self.status}).encode()
+
+
+def test_separate_task_raw_roots_share_one_request_per_second_before_any_rate_limit(tmp_path):
+    clock, starts = Clock(), []
+    policy = KalshiTaskPolicy(tmp_path / "policy", now=clock.now, sleep=clock.sleep)
+    for index in range(3):
+        collector = CandleCollector(
+            tmp_path / str(index) / "raw",
+            tmp_path / str(index) / "state",
+            now=clock.now,
+            sleep=clock.sleep,
+            task_policy=policy,
+            open_url=lambda *a, **k: starts.append(clock.now()) or Response(200),
+        )
+        collector.collect([dict(url=BASE + "/historical/cutoff", params=dict(i=index))])
+    assert all((b - a).total_seconds() >= 1 for a, b in zip(starts, starts[1:], strict=False))
 
 
 def test_the_first_task_429_is_archived_before_a_thirty_minute_pause_and_permanent_slower_pacing(

@@ -111,6 +111,8 @@ One line per decision: date, decision, reason. Newest at the bottom. Append-only
 - 2026-12-16: The question for trading is whether a model adds information to the price, not whether it beats the price alone. It is tested by blending the two, with the weight chosen on earlier dates and judged on later ones, against a uniform-forecast control that separates weather information from simple recalibration.
 - 2026-12-16: Supersedes the one-city scope of 2026-09-28. The frozen Baseline 2 recipe is extended to all seven configured cities before HRRR, GEFS or a neural model. Six new cities give test days no model has been scored on, show whether NYC is unusually well priced, and supply the multi-station history a neural model would need.
 
+- 2026-12-16: The multi-city blend test sets the next step. If the model adds information beyond the price and beats the uniform control, work moves to fees and the decision layer for the cities tested. If not, the decision time or the inputs change before model complexity does, because a bigger model on the same public forecasts cannot supply information the price already holds.
+
 ## Open (answer during the spike)
 
 - Settlement value: how TWC's reported maximum relates to the NWS CLI value, and when KX* series switched: answered 2026-11-12 (refines 2026-11-07).

@@ -34,9 +34,7 @@ class Quote:
     available_at: datetime
 
 
-def compare_day(day, dist, brackets, quotes, settled_key, *, as_of, max_age):
-    if as_of != decision_time(day):
-        raise ValueError("Comparison must use D-1 18:00 UTC")
+def quote_probabilities(brackets, quotes, *, as_of, max_age):
     ordered = ordered_brackets(brackets)
     if len(ordered) != 6:
         raise ValueError("Comparison requires six brackets")
@@ -66,6 +64,16 @@ def compare_day(day, dist, brackets, quotes, settled_key, *, as_of, max_age):
         midpoints[bracket.ticker] = (bid + ask) / 2
     total = sum(midpoints.values(), Decimal(0))
     market = {t: float(p / total) for t, p in midpoints.items()}
+    return (ordered, market, total), None
+
+
+def compare_day(day, dist, brackets, quotes, settled_key, *, as_of, max_age):
+    if as_of != decision_time(day):
+        raise ValueError("Comparison must use D-1 18:00 UTC")
+    inputs, reason = quote_probabilities(brackets, quotes, as_of=as_of, max_age=max_age)
+    if reason:
+        return None, reason
+    ordered, market, total = inputs
     model = fair_values(dist, ordered)
     order = [b.ticker for b in ordered]
     result = {
@@ -106,13 +114,9 @@ def percentile(values, p):
     return ordered[a] + (x - a) * (ordered[b] - ordered[a])
 
 
-def bootstrap_difference(values, *, resamples=10000, seed=20261215, block_length=7):
-    if not values:
-        return {
-            "mean_difference": None,
-            "interval_95": None,
-            "verdict": "unestimable: no scored days",
-        }
+def circular_block_means(values, *, resamples=10000, seed=20261215, block_length=7):
+    if not values or resamples < 1 or block_length < 1:
+        raise ValueError("Invalid circular block bootstrap inputs")
     rng = random.Random(seed)
     n = len(values)
     means = []
@@ -123,6 +127,17 @@ def bootstrap_difference(values, *, resamples=10000, seed=20261215, block_length
             start = rng.randrange(n)
             sample.extend(values[(start + j) % n] for j in range(block_length))
         means.append(fmean(sample[:n]))
+    return means
+
+
+def bootstrap_difference(values, *, resamples=10000, seed=20261215, block_length=7):
+    if not values:
+        return {
+            "mean_difference": None,
+            "interval_95": None,
+            "verdict": "unestimable: no scored days",
+        }
+    means = circular_block_means(values, resamples=resamples, seed=seed, block_length=block_length)
     low, high = percentile(means, 0.025), percentile(means, 0.975)
     verdict = (
         "the model beats the market"
@@ -177,10 +192,10 @@ def summarize_comparison(rows, ledger):
     return summary
 
 
-def preflight_settlements(days, observed, settled, exceptions):
+def preflight_settlements(days, observed, settled, exceptions, *, series="KXHIGHNY"):
     missing = []
     for day in days:
-        event = "KXHIGHNY-" + day.strftime("%y%b%d").upper()
+        event = series + "-" + day.strftime("%y%b%d").upper()
         if (
             day < date(2026, 12, 13)
             and day in observed
@@ -194,23 +209,28 @@ def preflight_settlements(days, observed, settled, exceptions):
         )
 
 
-def collected_comparison(
-    store, predictions, days, now, exceptions, *, distribution_loader=FittedHigh.from_dict
-):
-    settlement_rows = store.get_settlements("KXHIGHNY", now)
+def collected_cohort(store, days, now, exceptions, *, series="KXHIGHNY"):
+    settlement_rows = store.get_settlements(series, now)
     by_day = defaultdict(list)
     for row in settlement_rows:
         by_day[row.target_date].append(row)
-    observed = set(store.get_observed_target_dates("KXHIGHNY", now))
-    preflight_settlements(days, observed, by_day, exceptions)
-    frozen = {
-        date.fromisoformat(r["day"]): r for r in predictions.get_frozen_predictions("KNYC", now)
-    }
-    scored, ledger = [], []
+    observed = set(store.get_observed_target_dates(series, now))
+    preflight_settlements(days, observed, by_day, exceptions, series=series)
+    return by_day, observed
+
+
+def collected_inputs(
+    store, days, now, exceptions, frozen=None, *, series="KXHIGHNY", prepared=None
+):
+    by_day, observed = (
+        collected_cohort(store, days, now, exceptions, series=series)
+        if prepared is None
+        else prepared
+    )
     for day in days:
         reason = None
         outcomes = by_day.get(day, [])
-        event = "KXHIGHNY-" + day.strftime("%y%b%d").upper()
+        event = series + "-" + day.strftime("%y%b%d").upper()
         if event in exceptions or any(r.label_status == "exception" for r in outcomes):
             reason = "excepted event"
         elif not outcomes:
@@ -219,20 +239,18 @@ def collected_comparison(
             )
         elif day not in observed:
             reason = "no collected quotes"
-        elif day not in frozen:
+        elif frozen is not None and day not in frozen:
             reason = "no frozen prediction"
         if reason:
-            ledger.append({"day": str(day), "reason": reason})
+            yield day, None, None, None, None, reason
             continue
         if len(outcomes) != 6 or sum(r.label == "yes" for r in outcomes) != 1:
             raise ComparisonStop("Invalid runtime settlement event: " + event)
         cutoff = decision_time(day)
-        prediction = frozen[day]
-        if datetime.fromisoformat(prediction["as_of"]) != cutoff:
+        prediction = frozen[day] if frozen is not None else None
+        if prediction is not None and datetime.fromisoformat(prediction["as_of"]) != cutoff:
             raise ComparisonStop("Frozen prediction cutoff mismatch: " + str(day))
-        snapshots = [
-            r for r in store.get_market_snapshots("KXHIGHNY", cutoff) if r.target_date == day
-        ]
+        snapshots = [r for r in store.get_market_snapshots(series, cutoff) if r.target_date == day]
         settlement_brackets = tuple(ordered_brackets([bracket_from_market(r) for r in outcomes]))
         if snapshots and any(bracket_from_market(r) not in settlement_brackets for r in snapshots):
             raise ComparisonStop("Snapshot/settlement bracket mismatch: " + event)
@@ -241,6 +259,32 @@ def collected_comparison(
             for r in snapshots
         ]
         settled = next(r.ticker for r in outcomes if r.label == "yes")
+        yield day, prediction, settlement_brackets, quotes, settled, None
+
+
+def collected_comparison(
+    store,
+    predictions,
+    days,
+    now,
+    exceptions,
+    *,
+    distribution_loader=FittedHigh.from_dict,
+    station="KNYC",
+    series="KXHIGHNY",
+):
+    prepared = collected_cohort(store, days, now, exceptions, series=series)
+    frozen = {
+        date.fromisoformat(r["day"]): r for r in predictions.get_frozen_predictions(station, now)
+    }
+    scored, ledger = [], []
+    for day, prediction, settlement_brackets, quotes, settled, reason in collected_inputs(
+        store, days, now, exceptions, frozen, series=series, prepared=prepared
+    ):
+        if reason:
+            ledger.append({"day": str(day), "reason": reason})
+            continue
+        cutoff = decision_time(day)
         row, reason = compare_day(
             day,
             distribution_loader(prediction["distribution"]),
@@ -272,6 +316,36 @@ def collected_comparison(
         "last_target": str(days[-1]),
         "config_commit": next(iter(frozen.values()))["config_commit"] if frozen else None,
     }
+
+
+def collected_reference_quotes(store, days, now, exceptions, *, series="KXHIGHNY"):
+    rows, ledger = [], []
+    for day, _prediction, brackets, quotes, _settled, reason in collected_inputs(
+        store, days, now, exceptions, series=series
+    ):
+        if not reason:
+            _inputs, reason = quote_probabilities(
+                brackets, quotes, as_of=decision_time(day), max_age=timedelta(minutes=5)
+            )
+        if reason:
+            ledger.append(dict(day=str(day), reason=reason))
+        else:
+            rows.append(
+                dict(
+                    day=str(day),
+                    quotes=[
+                        dict(
+                            ticker=q.ticker,
+                            bid=q.bid,
+                            ask=q.ask,
+                            quote_at=q.quote_at.isoformat(),
+                            available_at=q.available_at.isoformat(),
+                        )
+                        for q in quotes
+                    ],
+                )
+            )
+    return dict(rows=rows, ledger=ledger)
 
 
 def main():

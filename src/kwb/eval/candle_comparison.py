@@ -41,13 +41,13 @@ def matches(candle, bid, ask):
     )
 
 
-def agreement_gate_a(collected_rows, candle_store):
+def agreement_gate_a(collected_rows, candle_store, *, series="KXHIGHNY"):
     mismatches = []
     total = matched = 0
     for row in collected_rows:
         day = date.fromisoformat(row["day"])
         as_of = decision_time(day)
-        latest = {c.ticker: c for c in candle_store.get_event_candles("KXHIGHNY", day, as_of)}
+        latest = {c.ticker: c for c in candle_store.get_event_candles(series, day, as_of)}
         for q in row["quotes"]:
             c = latest.get(q["ticker"])
             ok = matches(c, q["bid"], q["ask"])
@@ -74,7 +74,7 @@ def agreement_gate_a(collected_rows, candle_store):
     }
 
 
-def agreement_gate_b(days, snapshot_store, candle_store, market_metadata):
+def agreement_gate_b(days, snapshot_store, candle_store, market_metadata, *, series="KXHIGHNY"):
     bands = {
         b: {"total": 0, "matched": 0}
         for b in ("10 to 30 minutes", "30 to 60 minutes", "over 60 minutes")
@@ -96,11 +96,11 @@ def agreement_gate_b(days, snapshot_store, candle_store, market_metadata):
             )
             continue
         candles = defaultdict(list)
-        for c in candle_store.get_event_candle_history("KXHIGHNY", day, as_of):
+        for c in candle_store.get_event_candle_history(series, day, as_of):
             if c.ticker in opens and c.end_period_at >= opens[c.ticker]:
                 candles[c.ticker].append(c)
         times = {t: [c.available_at for c in cs] for t, cs in candles.items()}
-        snapshots = snapshot_store.get_event_market_history("KXHIGHNY", day, start, as_of)
+        snapshots = snapshot_store.get_event_market_history(series, day, start, as_of)
         eligible = 0
         daymissing = 0
         for q in snapshots:
@@ -213,24 +213,27 @@ def run_history(
     end,
     exceptions=frozenset(),
     distribution_loader=FittedHigh.from_dict,
+    station="KNYC",
+    series="KXHIGHNY",
 ):
     """Only this guarded callback can start candle scoring or bootstrap summaries."""
 
     def score():
         from kwb.eval.baseline1 import dates
 
-        frozen = {r["day"]: r for r in frozen_store.get_frozen_predictions("KNYC", run_time)}
+        frozen = {r["day"]: r for r in frozen_store.get_frozen_predictions(station, run_time)}
         config_commits = {r["config_commit"] for r in frozen.values()}
         if len(config_commits) > 1:
             raise common.ComparisonStop("Frozen predictions have mixed configurations")
         settlements = defaultdict(list)
-        for m in snapshot_store.get_settlements("KXHIGHNY", run_time):
+        for m in snapshot_store.get_settlements(series, run_time):
             settlements[m.target_date].append(m)
         common.preflight_settlements(
             list(dates(start, end)),
-            set(snapshot_store.get_observed_target_dates("KXHIGHNY", run_time)),
+            set(snapshot_store.get_observed_target_dates(series, run_time)),
             settlements,
             exceptions,
+            series=series,
         )
         rows = []
         ledger = []
@@ -255,7 +258,7 @@ def run_history(
                     day,
                     distribution_loader(frozen[str(day)]["distribution"]),
                     markets,
-                    candle_store.get_event_candles("KXHIGHNY", day, decision_time(day)),
+                    candle_store.get_event_candles(series, day, decision_time(day)),
                     yes[0],
                 )
                 if result:

@@ -542,6 +542,12 @@ class LiveCandleResponseInput(Boundary):
     candlesticks: list[LiveCandleInput]
 
 
+class EventCandleResponseInput(Boundary):
+    market_tickers: list[Nonempty]
+    market_candlesticks: list[list[LiveCandleInput]]
+    adjusted_end_ts: int
+
+
 class MarketCandle(Boundary):
     ticker: Nonempty
     series_ticker: Nonempty

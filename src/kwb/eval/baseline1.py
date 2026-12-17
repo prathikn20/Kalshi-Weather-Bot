@@ -155,23 +155,23 @@ def verify_config_commit(config_path, commit):
     ).stdout.strip()
 
 
-def run_test(model, climate, days, now, output, config_commit):
+def run_test(model, climate, days, now, output, config_commit, *, station="KNYC"):
     output.mkdir(parents=True, exist_ok=True)
     # An exclusive marker prohibits rescoring after observing any test result.
     with (output / "score-started.json").open("x") as stream:
         json.dump({"config_commit": config_commit, "started_at": now.isoformat()}, stream)
-    labels = {r.target_date: r for r in climate.get_climate_highs("KNYC", now)}
     frozen, rows, ledger, training_ledger = [], [], [], {}
+    distributions = {}
     for day in days:
         try:
-            dist = model.predict("KNYC", day, decision_time(day))
+            dist = model.predict(station, day, decision_time(day))
         except NoPrediction as error:
             ledger.append({"day": str(day), "reason": str(error)})
             continue
         # Freeze before inspecting the scoring label: market outcomes need no CLI label.
         frozen.append(
             {
-                "station": "KNYC",
+                "station": station,
                 "day": str(day),
                 "as_of": decision_time(day).isoformat(),
                 "distribution": dist.to_dict(),
@@ -182,6 +182,9 @@ def run_test(model, climate, days, now, output, config_commit):
             output / "predictions.json", {"predictions": frozen, "config_commit": config_commit}
         )
         training_ledger[str(day)] = model.last_training_ledger
+        distributions[day] = dist
+    labels = {r.target_date: r for r in climate.get_climate_highs(station, now)}
+    for day, dist in distributions.items():
         label = labels.get(day)
         if label is None:
             ledger.append(

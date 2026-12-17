@@ -5,6 +5,7 @@ import json
 import subprocess
 import time
 from datetime import UTC, date, datetime
+from http.client import IncompleteRead
 from math import floor
 from pathlib import Path
 
@@ -182,7 +183,7 @@ def main():
         except KalshiTaskStopped:
             progress(-1, len(plan["historical"]), status="STOP PR 2: second 429")
             raise
-        except (TimeoutError, OSError) as error:
+        except (TimeoutError, OSError, IncompleteRead) as error:
             progress(
                 -1, len(plan["historical"]), status="transport interrupted; resuming " + str(error)
             )
