@@ -351,6 +351,20 @@ def main():
             "secondary_weather_claims_require_both",
         ),
     ]
+    cases += [
+        (
+            "real-event-market-alignment",
+            "src/kwb/parse/kalshi_candles.py",
+            [
+                (
+                    "response.market_tickers, response.market_candlesticks, strict=True",
+                    "response.market_tickers, reversed(response.market_candlesticks), strict=True",
+                )
+            ],
+            event_test,
+            "real_event_pilot_responses",
+        ),
+    ]
     summary = []
     for index, (name, filename, replacements, test_file, selection) in enumerate(cases):
         path = Path(filename)

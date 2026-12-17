@@ -1,0 +1,68 @@
+{
+  "KXHIGHAUS-26DEC14-T52": {
+    "decision_at": "2026-12-13T18:00:00+00:00",
+    "event_ticker": "KXHIGHAUS-26DEC14",
+    "gate_only": false,
+    "open_time": "2026-12-13T15:00:00+00:00",
+    "series_ticker": "KXHIGHAUS",
+    "settlement_ts": "2026-12-15T13:08:00.383459+00:00",
+    "station": "KAUS",
+    "target_date": "2026-12-14",
+    "tier": "live"
+  },
+  "KXHIGHAUS-26DEC14-B52.5": {
+    "decision_at": "2026-12-13T18:00:00+00:00",
+    "event_ticker": "KXHIGHAUS-26DEC14",
+    "gate_only": false,
+    "open_time": "2026-12-13T15:00:00+00:00",
+    "series_ticker": "KXHIGHAUS",
+    "settlement_ts": "2026-12-15T13:08:00.383459+00:00",
+    "station": "KAUS",
+    "target_date": "2026-12-14",
+    "tier": "live"
+  },
+  "KXHIGHAUS-26DEC14-B54.5": {
+    "decision_at": "2026-12-13T18:00:00+00:00",
+    "event_ticker": "KXHIGHAUS-26DEC14",
+    "gate_only": false,
+    "open_time": "2026-12-13T15:00:00+00:00",
+    "series_ticker": "KXHIGHAUS",
+    "settlement_ts": "2026-12-15T13:08:00.383459+00:00",
+    "station": "KAUS",
+    "target_date": "2026-12-14",
+    "tier": "live"
+  },
+  "KXHIGHAUS-26DEC14-B56.5": {
+    "decision_at": "2026-12-13T18:00:00+00:00",
+    "event_ticker": "KXHIGHAUS-26DEC14",
+    "gate_only": false,
+    "open_time": "2026-12-13T15:00:00+00:00",
+    "series_ticker": "KXHIGHAUS",
+    "settlement_ts": "2026-12-15T13:08:00.383459+00:00",
+    "station": "KAUS",
+    "target_date": "2026-12-14",
+    "tier": "live"
+  },
+  "KXHIGHAUS-26DEC14-B58.5": {
+    "decision_at": "2026-12-13T18:00:00+00:00",
+    "event_ticker": "KXHIGHAUS-26DEC14",
+    "gate_only": false,
+    "open_time": "2026-12-13T15:00:00+00:00",
+    "series_ticker": "KXHIGHAUS",
+    "settlement_ts": "2026-12-15T13:08:00.383459+00:00",
+    "station": "KAUS",
+    "target_date": "2026-12-14",
+    "tier": "live"
+  },
+  "KXHIGHAUS-26DEC14-T59": {
+    "decision_at": "2026-12-13T18:00:00+00:00",
+    "event_ticker": "KXHIGHAUS-26DEC14",
+    "gate_only": false,
+    "open_time": "2026-12-13T15:00:00+00:00",
+    "series_ticker": "KXHIGHAUS",
+    "settlement_ts": "2026-12-15T13:08:00.383459+00:00",
+    "station": "KAUS",
+    "target_date": "2026-12-14",
+    "tier": "live"
+  }
+}
