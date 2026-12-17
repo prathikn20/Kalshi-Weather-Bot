@@ -6,7 +6,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 from kwb.eval import market_comparison as common
-from kwb.forecast.baselines import decision_time
+from kwb.forecast.baselines import FittedHigh, decision_time
 
 
 def quotes_for_event(markets, candles, as_of):
@@ -212,12 +212,12 @@ def run_history(
     start,
     end,
     exceptions=frozenset(),
+    distribution_loader=FittedHigh.from_dict,
 ):
     """Only this guarded callback can start candle scoring or bootstrap summaries."""
 
     def score():
         from kwb.eval.baseline1 import dates
-        from kwb.forecast.baselines import FittedHigh
 
         frozen = {r["day"]: r for r in frozen_store.get_frozen_predictions("KNYC", run_time)}
         config_commits = {r["config_commit"] for r in frozen.values()}
@@ -253,7 +253,7 @@ def run_history(
                     raise common.ComparisonStop("Incomplete settlement event")
                 result, reason = compare_candle_day(
                     day,
-                    FittedHigh.from_dict(frozen[str(day)]["distribution"]),
+                    distribution_loader(frozen[str(day)]["distribution"]),
                     markets,
                     candle_store.get_event_candles("KXHIGHNY", day, decision_time(day)),
                     yes[0],

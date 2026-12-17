@@ -194,7 +194,9 @@ def preflight_settlements(days, observed, settled, exceptions):
         )
 
 
-def collected_comparison(store, predictions, days, now, exceptions):
+def collected_comparison(
+    store, predictions, days, now, exceptions, *, distribution_loader=FittedHigh.from_dict
+):
     settlement_rows = store.get_settlements("KXHIGHNY", now)
     by_day = defaultdict(list)
     for row in settlement_rows:
@@ -241,7 +243,7 @@ def collected_comparison(store, predictions, days, now, exceptions):
         settled = next(r.ticker for r in outcomes if r.label == "yes")
         row, reason = compare_day(
             day,
-            FittedHigh.from_dict(prediction["distribution"]),
+            distribution_loader(prediction["distribution"]),
             settlement_brackets,
             quotes,
             settled,
