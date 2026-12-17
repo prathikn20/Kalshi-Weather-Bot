@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import time
+from contextlib import nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.error import HTTPError
@@ -18,6 +19,7 @@ from urllib.request import Request, build_opener
 
 from kwb.collectors.raw import body_fields
 from kwb.collectors.settlements import NoRedirect, whole_request_deadline
+from kwb.ops.download_budget import TaskDiskBudget
 from kwb.schemas import Envelope
 from kwb.store import atomic_json, read_envelopes
 
@@ -29,11 +31,25 @@ def request_key(url, params):
 
 
 class CandleCollector:
-    def __init__(self, raw_root, state_root, *, open_url=None, now=None, sleep=time.sleep):
+    def __init__(
+        self,
+        raw_root,
+        state_root,
+        *,
+        open_url=None,
+        now=None,
+        sleep=time.sleep,
+        task_policy=None,
+        budget=None,
+        progress=None,
+    ):
         self.raw_root, self.state_root = Path(raw_root), Path(state_root)
         self.open_url = open_url or build_opener(NoRedirect()).open
         self.now = now or (lambda: datetime.now(UTC))
         self.sleep = sleep
+        self.progress = progress
+        self.task_policy = task_policy
+        self.budget = budget or TaskDiskBudget.from_environment()
 
     def collect(self, request_plan, *, pilot_requests=None):
         self.raw_root.mkdir(parents=True, exist_ok=True)
@@ -52,6 +68,10 @@ class CandleCollector:
         for item in raw:
             env = item.envelope
             key = request_key(env.request_url, env.request_params)
+            if self.task_policy:
+                self.task_policy.observe(item.sha256, env.http_status, env.received_at)
+                if env.http_status == 429:
+                    continue
             if key in recovered:
                 raise ValueError("A completed request was repeated")
             recovered[key] = {
@@ -71,7 +91,7 @@ class CandleCollector:
         if len({request_key(r["url"], r["params"]) for r in plan}) != len(plan):
             raise ValueError("Duplicate request in plan")
         paths = []
-        for spec in plan:
+        for index, spec in enumerate(plan):
             url, params = spec["url"], spec["params"]
             if not url.startswith(BASE + "/"):
                 raise ValueError("Unexpected endpoint origin")
@@ -80,7 +100,9 @@ class CandleCollector:
                 paths.append(Path(ledger[key]["path"]))
                 continue
             clock_path = self.raw_root / ".last_request.json"
-            if clock_path.exists():
+            if self.task_policy:
+                self.task_policy.before_request()
+            elif clock_path.exists():
                 last = datetime.fromisoformat(json.loads(clock_path.read_text())["requested_at"])
                 delay = 1 - (self.now() - last).total_seconds()
                 if delay > 0:
@@ -96,7 +118,10 @@ class CandleCollector:
                 },
             )
             try:
-                with whole_request_deadline(60):
+                with (
+                    self.budget.reserve(32_000_000) if self.budget else nullcontext(),
+                    whole_request_deadline(60),
+                ):
                     try:
                         response = self.open_url(request, timeout=60)
                     except HTTPError as error:
@@ -121,6 +146,8 @@ class CandleCollector:
             directory.mkdir(parents=True, exist_ok=True)
             path = directory / (received.strftime("%Y-%m-%dT%H%M%S.%fZ") + ".json.gz")
             payload = envelope.model_dump_json().encode()
+            if self.budget:
+                self.budget.check(len(payload) * 2)
             temporary = path.with_suffix(path.suffix + ".partial")
             try:
                 with temporary.open("xb") as stream:
@@ -132,6 +159,10 @@ class CandleCollector:
                 os.link(temporary, path)
             finally:
                 temporary.unlink(missing_ok=True)
+            if status == 429 and self.task_policy:
+                self.task_policy.observe(hashlib.sha256(payload).hexdigest(), status, received)
+                plan.insert(index + 1, spec)
+                continue
             # Recovery from a crash here discovers the raw response and never
             # issues the same completed HTTP request again.
             ledger[key] = {
@@ -141,6 +172,8 @@ class CandleCollector:
             }
             atomic_json(ledger_path, ledger)
             paths.append(path)
+            if self.progress:
+                self.progress(len(paths), len(plan))
             if status != 200:
                 raise ValueError(f"{path}: HTTP {status}; stopping without retry")
         return paths
@@ -154,8 +187,12 @@ def main():
     parser.add_argument("--raw-root", type=Path, required=True)
     parser.add_argument("--state-root", type=Path, required=True)
     parser.add_argument("--pilot-requests", type=int)
+    parser.add_argument("--task-policy-root", type=Path)
     args = parser.parse_args()
-    for path in CandleCollector(args.raw_root, args.state_root).collect(
+    from kwb.collectors.kalshi_task_policy import KalshiTaskPolicy
+
+    policy = KalshiTaskPolicy(args.task_policy_root) if args.task_policy_root else None
+    for path in CandleCollector(args.raw_root, args.state_root, task_policy=policy).collect(
         json.loads(args.plan.read_text()), pilot_requests=args.pilot_requests
     ):
         print(path)
