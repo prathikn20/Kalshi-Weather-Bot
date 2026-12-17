@@ -107,6 +107,10 @@ One line per decision: date, decision, reason. Newest at the bottom. Append-only
 - 2026-12-16: Baseline 2 replaces GEFS member counting as the second baseline. It is chosen on validation CRPS from 13 fixed candidates built on NBM text, including EMOS, a regression that predicts both the mean and the spread and the usual reference for neural post-processing (Rasp and Lerch, 2018). A neural model must beat it to justify its complexity.
 - 2026-12-16: Every model gets one test scoring, after its config is committed. Baseline 1 was the first look at the 2024-10-24 to 2026-12-14 test period and Baseline 2 is the second. Repeated looks slowly turn a test set into a validation set, so later claims also need target dates after 2026-12-14, which no model has been scored on.
 
+- 2026-12-16: Baseline 2 beats Baseline 1 but not the market for NYC: test CRPS 1.340 versus 1.442 on 777 days, and Brier 0.1223 versus the market's 0.1116 on 710 days. A planning diagnostic on the same, already seen days found that mixing Baseline 2 into the market price made the price worse at every weight from 0.1 to 1, with center errors correlated 0.90. For NYC at 18:00 UTC on D-1 the model shows no information the price lacks.
+- 2026-12-16: The question for trading is whether a model adds information to the price, not whether it beats the price alone. It is tested by blending the two, with the weight chosen on earlier dates and judged on later ones, against a uniform-forecast control that separates weather information from simple recalibration.
+- 2026-12-16: Supersedes the one-city scope of 2026-09-28. The frozen Baseline 2 recipe is extended to all seven configured cities before HRRR, GEFS or a neural model. Six new cities give test days no model has been scored on, show whether NYC is unusually well priced, and supply the multi-station history a neural model would need.
+
 ## Open (answer during the spike)
 
 - Settlement value: how TWC's reported maximum relates to the NWS CLI value, and when KX* series switched: answered 2026-11-12 (refines 2026-11-07).

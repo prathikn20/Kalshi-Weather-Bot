@@ -20,6 +20,7 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 from xml.etree import ElementTree as ET
 
+from kwb.ops.download_budget import TaskDiskBudget
 from kwb.parse.nbm_text import HEADER, CardNotIsolated, isolate_card
 from kwb.schemas import NBMTextObject, NBMTextRaw
 from kwb.store import atomic_json
@@ -28,6 +29,7 @@ BASE = "https://noaa-nbm-grib2-pds.s3.amazonaws.com/"
 NS = {"s": "http://s3.amazonaws.com/doc/2006-03-01/"}
 BYTE_CAP = 10_000_000_000
 SEARCH_CAP = 6_000_000
+OBJECT_SEARCH_CAP = 15_000_000
 
 
 class ObjectChanged(ValueError):
@@ -52,6 +54,7 @@ class NBMTextCollector:
         self.state_root.mkdir(parents=True, exist_ok=True)
         self.open_url, self.sleep, self.byte_cap = open_url, sleep, byte_cap
         self.gate, self.lock = threading.Semaphore(max_workers), threading.Lock()
+        self.budget = TaskDiskBudget.from_environment()
         self.db = sqlite3.connect(
             self.state_root / "requests.sqlite",
             check_same_thread=False,
@@ -62,14 +65,40 @@ class NBMTextCollector:
             "CREATE TABLE IF NOT EXISTS attempts (id INTEGER PRIMARY KEY, "
             "identity TEXT, reserved INTEGER, bytes INTEGER, status INTEGER, path TEXT)"
         )
+        columns = {r[1] for r in self.db.execute("PRAGMA table_info(attempts)")}
+        for column, kind in (
+            ("object_key", "TEXT"),
+            ("station", "TEXT"),
+            ("range_start", "INTEGER"),
+            ("range_end", "INTEGER"),
+        ):
+            if column not in columns:
+                self.db.execute(f"ALTER TABLE attempts ADD COLUMN {column} {kind}")
+        self.db.execute(
+            "CREATE TABLE IF NOT EXISTS external_object_reads "
+            "(source TEXT PRIMARY KEY, object_key TEXT, bytes INTEGER)"
+        )
         self.reconcile()
         self.offset_hints = []
+        self.station_hints = []
         for path in (self.state_root / "cards").glob("*.json"):
             record = NBMTextRaw.model_validate_json(path.read_bytes())
+            station = path.name.split("-", 1)[0] if "-" in path.name else "KNYC"
             _card, offset, _end = isolate_card(
                 base64.b64decode(record.body_base64),
                 at_object_end=record.range_end + 1 == record.object.object_size,
+                station=station,
             )
+            self.station_hints.append(
+                (
+                    station,
+                    record.object.product,
+                    record.object.cycle_at,
+                    record.range_start + offset,
+                )
+            )
+            if station != "KNYC":
+                continue
             self.offset_hints.append(
                 (record.object.product, record.object.cycle_at, record.range_start + offset)
             )
@@ -92,6 +121,20 @@ class NBMTextCollector:
                     ),
                 )
 
+                if saved["range"]:
+                    self.db.execute(
+                        "UPDATE attempts SET object_key=?,station=COALESCE(station,'KNYC'),"
+                        "range_start=?,range_end=? WHERE id=?",
+                        (saved["url"].split(".com/", 1)[1], *saved["range"], saved["attempt_id"]),
+                    )
+        for path in (self.state_root / "transport-errors").glob("*.json"):
+            error = json.loads(path.read_text())
+            if error["url"].startswith(BASE) and "?" not in error["url"]:
+                self.db.execute(
+                    "UPDATE attempts SET object_key=?,station=COALESCE(station,'KNYC') WHERE id=?",
+                    (error["url"].removeprefix(BASE), error["attempt"]),
+                )
+
     def counts(self):
         with self.lock:
             row = self.db.execute(
@@ -99,7 +142,9 @@ class NBMTextCollector:
             ).fetchone()
         return dict(zip(("requests", "bytes", "reserved_bytes"), row, strict=True))
 
-    def request(self, url, *, byte_range=None, etag=None, limit=100_000):
+    def request(
+        self, url, *, byte_range=None, etag=None, limit=100_000, station="KNYC", object_size=None
+    ):
         identity = hashlib.sha256(json.dumps([url, byte_range, etag]).encode()).hexdigest()
         with self.gate:
             with self.lock:
@@ -120,8 +165,57 @@ class NBMTextCollector:
                     if used + limit + 1 > self.byte_cap:
                         self.db.rollback()
                         raise RuntimeError("NBM cumulative download cap would be exceeded")
+                    object_key = url.removeprefix(BASE) if byte_range else None
+                    if byte_range:
+                        spent = self.db.execute(
+                            "SELECT COALESCE(SUM(reserved),0) FROM attempts WHERE object_key=?",
+                            (object_key,),
+                        ).fetchone()[0]
+                        spent += self.db.execute(
+                            "SELECT COALESCE(SUM(bytes),0) FROM external_object_reads "
+                            "WHERE object_key=?",
+                            (object_key,),
+                        ).fetchone()[0]
+                        station_spent = self.db.execute(
+                            "SELECT COALESCE(SUM(reserved),0) FROM attempts "
+                            "WHERE object_key=? AND station=?",
+                            (object_key, station),
+                        ).fetchone()[0]
+                        if station_spent + limit + 1 > SEARCH_CAP:
+                            self.db.rollback()
+                            raise CardNotIsolated("six MB per-station/object search cap reached")
+                        if spent + limit + 1 > OBJECT_SEARCH_CAP:
+                            self.db.rollback()
+                            raise CardNotIsolated("fifteen MB aggregate object search cap reached")
+                    if byte_range and object_size is not None:
+                        covered = self.db.execute(
+                            "SELECT range_start,range_end FROM attempts WHERE object_key=? "
+                            "AND range_start IS NOT NULL AND (status=206 OR status IS NULL)",
+                            (object_key,),
+                        ).fetchall()
+                        merged = []
+                        for left, right in sorted(covered + [byte_range]):
+                            if merged and left <= merged[-1][1] + 1:
+                                merged[-1] = (merged[-1][0], max(merged[-1][1], right))
+                            else:
+                                merged.append((left, right))
+                        if merged == [(0, object_size - 1)]:
+                            self.db.rollback()
+                            raise CardNotIsolated(
+                                "aggregate search would read the whole file in pieces"
+                            )
                     attempt = self.db.execute(
-                        "INSERT INTO attempts(identity,reserved) VALUES(?,?)", (identity, limit + 1)
+                        "INSERT INTO attempts(identity,reserved,object_key,station,"
+                        "range_start,range_end) "
+                        "VALUES(?,?,?,?,?,?)",
+                        (
+                            identity,
+                            limit + 1,
+                            object_key,
+                            station,
+                            byte_range[0] if byte_range else None,
+                            byte_range[1] if byte_range else None,
+                        ),
                     ).lastrowid
                     self.db.commit()
                 headers = {
@@ -130,6 +224,8 @@ class NBMTextCollector:
                 if byte_range:
                     headers["Range"] = f"bytes={byte_range[0]}-{byte_range[1]}"
                     headers["If-Match"] = etag
+                if self.budget:
+                    self.budget.check(3 * (limit + 1))
                 requested = datetime.now(UTC)
                 try:
                     try:
@@ -220,7 +316,7 @@ class NBMTextCollector:
             last_modified=entry.findtext("s:LastModified", namespaces=NS),
         )
 
-    def read_range(self, obj, start, end):
+    def read_range(self, obj, start, end, *, station="KNYC"):
         if (
             start < 0
             or end >= obj.object_size
@@ -229,7 +325,12 @@ class NBMTextCollector:
         ):
             raise ValueError("Invalid or whole-file range")
         saved = self.request(
-            BASE + obj.key, byte_range=(start, end), etag=obj.etag, limit=end - start + 1
+            BASE + obj.key,
+            byte_range=(start, end),
+            etag=obj.etag,
+            limit=end - start + 1,
+            station=station,
+            object_size=obj.object_size,
         )
         headers = saved["headers"]
         if (
@@ -251,8 +352,17 @@ class NBMTextCollector:
             source_sha256=saved["source_sha256"],
         )
 
-    def fetch_card(self, obj: NBMTextObject, *, hint_offset: int | None = None) -> NBMTextRaw:
+    def fetch_card(
+        self,
+        obj: NBMTextObject,
+        *,
+        hint_offset: int | None = None,
+        station="KNYC",
+        secondary_offsets=(),
+    ) -> NBMTextRaw:
         identity = hashlib.sha256((obj.key + obj.etag).encode()).hexdigest()
+        if station != "KNYC":
+            identity = station + "-" + identity
         complete = self.state_root / "cards" / (identity + ".json")
         if complete.exists():
             return NBMTextRaw.model_validate_json(complete.read_bytes())
@@ -282,16 +392,41 @@ class NBMTextCollector:
             covered[:] = merged
             searched += end - start + 1
             tried.add((start, end))
-            raw = self.read_range(obj, start, end)
+            raw = (
+                self.read_range(obj, start, end)
+                if station == "KNYC"
+                else self.read_range(obj, start, end, station=station)
+            )
             body = base64.b64decode(raw.body_base64)
             try:
-                _card, offset, _end = isolate_card(body, at_object_end=end + 1 == obj.object_size)
+                _card, offset, _end = isolate_card(
+                    body, at_object_end=end + 1 == obj.object_size, station=station
+                )
             except CardNotIsolated:
                 return None, list(HEADER.finditer(body))
             atomic_json(complete, raw.model_dump(mode="json"))
-            self.offset_hints.append((obj.product, obj.cycle_at, raw.range_start + offset))
+            self.station_hints.append(
+                (station, obj.product, obj.cycle_at, raw.range_start + offset)
+            )
+            if station == "KNYC":
+                self.offset_hints.append((obj.product, obj.cycle_at, raw.range_start + offset))
             return raw, []
 
+        if secondary_offsets:
+            # Honor the preferred nearest paired seed first, then the closest
+            # completed absolute position, before other observed paired distances.
+            raw, _ = attempt(*windows[0])
+            if raw is not None:
+                return raw
+            completed = sorted(
+                (h for h in self.station_hints if h[0] == station and h[1] == obj.product),
+                key=lambda h: abs((h[2] - obj.cycle_at).total_seconds()),
+            )
+            alternatives = ([completed[0][3]] if completed else []) + list(secondary_offsets)
+            for position in alternatives[:13]:
+                raw, _ = attempt(max(0, position - 8192), min(obj.object_size - 1, position + 8191))
+                if raw is not None:
+                    return raw
         for start, end in windows:
             raw, _ = attempt(start, end)
             if raw is not None:
@@ -299,7 +434,11 @@ class NBMTextCollector:
         # Other completed same-product offsets help across layout changes. They
         # are byte-location hints only; version metadata never selects an input.
         alternatives = sorted(
-            (h for h in list(self.offset_hints) if h[0] == obj.product),
+            (
+                (h[1], h[2], h[3])
+                for h in list(self.station_hints)
+                if h[0] == station and h[1] == obj.product
+            ),
             key=lambda h: abs((h[1] - obj.cycle_at).total_seconds()),
         )
         seen_offsets = set()
@@ -324,9 +463,9 @@ class NBMTextCollector:
                 return raw
             if not headers:
                 break
-            if all(h[1] < b"KNYC" for h in headers):
+            if all(h[1] < station.encode("ascii") for h in headers):
                 low = end + 1
-            elif all(h[1] > b"KNYC" for h in headers):
+            elif all(h[1] > station.encode("ascii") for h in headers):
                 high = start - 1
             else:
                 break

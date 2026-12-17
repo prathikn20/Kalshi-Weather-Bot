@@ -6,6 +6,7 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 from kwb.schemas import ClimateHigh, ClimateResponseInput
+from kwb.stations import climate_bounds
 from kwb.store import Store, StoreError, atomic_json, raw_hours, read_envelopes, strict_json
 
 
@@ -42,9 +43,7 @@ def parse(paths, store, *, station="KNYC", report=None):
                         issue = datetime.strptime(item.product[:12], "%Y%m%d%H%M").replace(
                             tzinfo=UTC
                         )
-                        end = datetime.combine(
-                            day + timedelta(days=1), datetime.min.time(), UTC
-                        ) + timedelta(hours=5)
+                        _start, end = climate_bounds(station, day)
                         rows.append(
                             ClimateHigh(
                                 station=station,
@@ -71,18 +70,16 @@ def parse(paths, store, *, station="KNYC", report=None):
     return report
 
 
-def coverage(store, start, end, as_of):
+def coverage(store, start, end, as_of, *, station="KNYC"):
     rows = {
         r.target_date: r
-        for r in store.get_climate_highs("KNYC", as_of)
+        for r in store.get_climate_highs(station, as_of)
         if start <= r.target_date <= end
     }
     days = [start + timedelta(days=i) for i in range((end - start).days + 1)]
     delayed = []
     for r in rows.values():
-        day_end = datetime.combine(
-            r.target_date + timedelta(days=1), datetime.min.time(), UTC
-        ) + timedelta(hours=5)
+        _start, day_end = climate_bounds(station, r.target_date)
         if r.issued_at > day_end + timedelta(hours=24):
             delayed.append({"day": str(r.target_date), "product": r.product_id})
     return {
@@ -102,20 +99,26 @@ def coverage(store, start, end, as_of):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("inputs", nargs="+", type=Path)
+    parser.add_argument("--station", default="KNYC")
     parser.add_argument("--store", required=True, type=Path)
     parser.add_argument("--report", required=True, type=Path)
     args = parser.parse_args()
     report = {"envelopes": 0, "rows": 0, "errors": []}
     try:
-        parse(args.inputs, Store(args.store), report=report)
+        parse(args.inputs, Store(args.store), station=args.station, report=report)
         report["coverage"] = coverage(
             Store(args.store),
             date(2020, 4, 16),
             date(2026, 12, 14),
             datetime.max.replace(tzinfo=UTC),
+            station=args.station,
         )
         report["visible_at_run_time"] = coverage(
-            Store(args.store), date(2020, 4, 16), date(2026, 12, 14), datetime.now(UTC)
+            Store(args.store),
+            date(2020, 4, 16),
+            date(2026, 12, 14),
+            datetime.now(UTC),
+            station=args.station,
         )
     finally:
         atomic_json(args.report, report)

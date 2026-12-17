@@ -7,6 +7,8 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator, model_validator
 
+from kwb.stations import cli_product_pattern, climate_bounds, get_station
+
 
 def utc_timestamp(value: str | datetime) -> datetime:
     if isinstance(value, str):
@@ -322,8 +324,7 @@ class NWSForecast(Boundary):
     def validate_forecast(self):
         from kwb.parse.ndfd import ObjectInfo, native_fahrenheit
 
-        if self.station != "KNYC":
-            raise ValueError("Only KNYC is configured for this forecast table")
+        get_station(self.station)
         if self.filename_time != ObjectInfo(self.key, 1, "validation").filename_time:
             raise ValueError("Filename timestamp differs from key")
         if self.lag_seconds % 300 or self.available_at != self.filename_time + timedelta(
@@ -332,12 +333,9 @@ class NWSForecast(Boundary):
             raise ValueError("Availability must equal filename_time plus recorded L")
         if self.period_end - self.period_start != timedelta(hours=12):
             raise ValueError("MaxT period must be twelve hours")
-        # KNYC climate days use UTC-5 year-round, the existing CLI convention.
-        begin = datetime.combine(self.target_date, datetime.min.time(), tzinfo=UTC) + timedelta(
-            hours=5
-        )
-        if not begin <= self.period_start < self.period_end <= begin + timedelta(days=1):
-            raise ValueError("Period is not contained in its KNYC standard-time climate day")
+        begin, day_end = climate_bounds(self.station, self.target_date)
+        if not begin <= self.period_start < self.period_end <= day_end:
+            raise ValueError("Period is not contained in its station standard-time climate day")
         if self.fahrenheit != (self.kelvin - 273.15) * 1.8 + 32:
             raise ValueError("Fahrenheit differs from Kelvin conversion")
         if self.native_fahrenheit != native_fahrenheit(self.kelvin, self.packing_quantum_k):
@@ -348,10 +346,10 @@ class NWSForecast(Boundary):
 class ClimateDayInput(Boundary):
     """CLI label fields and explicitly recognized unconsumed weather metadata."""
 
-    station: Literal["KNYC"]
+    station: Literal["KAUS", "KMDW", "KDEN", "KLAX", "KMIA", "KNYC", "KPHL"]
     valid: str
     product: Annotated[
-        str, Field(pattern=r"^[0-9]{12}-KOKX-CDUS[0-9]{2}-CLINYC(?:-(?:AA|CC|RR)[A-X])?$")
+        str, Field(pattern=r"^[0-9]{12}-K[A-Z]{3}-CDUS[0-9]{2}-CLI[A-Z]{3}(?:-(?:AA|CC|RR)[A-X])?$")
     ]
     high: int | Literal["M"]
     state: Any
@@ -404,6 +402,12 @@ class ClimateDayInput(Boundary):
     highest_gust_direction: Any
     average_wind_speed: Any
 
+    @model_validator(mode="after")
+    def product_belongs_to_the_station(self):
+        if re.fullmatch(cli_product_pattern(self.station), self.product) is None:
+            raise ValueError("CLI product does not belong to requested station")
+        return self
+
 
 class ClimateResponseInput(Boundary):
     generated_at: UTCTimestamp
@@ -413,7 +417,7 @@ class ClimateResponseInput(Boundary):
 class ClimateHigh(Boundary):
     """A CLI issuance with inferred availability and separate observed receipt."""
 
-    station: Literal["KNYC"]
+    station: Literal["KAUS", "KMDW", "KDEN", "KLAX", "KMIA", "KNYC", "KPHL"]
     target_date: date
     product_id: Nonempty
     issued_at: UTCTimestamp
@@ -428,19 +432,12 @@ class ClimateHigh(Boundary):
 
     @model_validator(mode="after")
     def validate_climate_high(self):
-        if (
-            re.fullmatch(
-                r"[0-9]{12}-KOKX-CDUS[0-9]{2}-CLINYC(?:-(?:AA|CC|RR)[A-X])?", self.product_id
-            )
-            is None
-        ):
-            raise ValueError("Unexpected KNYC product id")
+        if re.fullmatch(cli_product_pattern(self.station), self.product_id) is None:
+            raise ValueError("Unexpected station CLI product id")
         issued = datetime.strptime(self.product_id[:12], "%Y%m%d%H%M").replace(tzinfo=UTC)
         if issued != self.issued_at or self.available_at != issued + timedelta(hours=24):
             raise ValueError("Climate availability must equal product issue plus 24 hours")
-        end = datetime.combine(
-            self.target_date + timedelta(days=1), datetime.min.time(), UTC
-        ) + timedelta(hours=5)
+        _start, end = climate_bounds(self.station, self.target_date)
         if self.is_final != (issued >= end):
             raise ValueError("Climate finality differs from climate day end")
         return self
@@ -597,24 +594,41 @@ class NBMTextObject(Boundary):
 
 class NBMTextRaw(Boundary):
     object: NBMTextObject
-    requested_at: UTCTimestamp
-    received_at: UTCTimestamp
+    requested_at: UTCTimestamp | None
+    received_at: UTCTimestamp | None
     http_status: int
     headers: dict[str, str]
     range_start: Annotated[int, Field(ge=0)]
     range_end: Annotated[int, Field(ge=0)]
     body_base64: str
     source_sha256: str
+    original_client_receipt_missing: bool = False
+    archive_source: str | None = None
+    archive_source_sha256: str | None = None
+
+    @model_validator(mode="after")
+    def missing_receipts_are_explicit_only_for_retained_survey_archives(self):
+        missing = self.requested_at is None or self.received_at is None
+        if missing != self.original_client_receipt_missing:
+            raise ValueError("Missing original client receipt must be explicit")
+        if missing and (
+            self.requested_at is not None
+            or self.received_at is not None
+            or not self.archive_source
+            or not self.archive_source_sha256
+        ):
+            raise ValueError("Survey source identity is required for unrecorded client times")
+        return self
 
 
 class NBMTextForecast(NBMTextObject):
-    station: Literal["KNYC"]
+    station: Literal["KAUS", "KMDW", "KDEN", "KLAX", "KMIA", "KNYC", "KPHL"]
     target_date: date
     header_version: str | None
     header_version_missing: bool
     original_header_base64: Nonempty
-    requested_at: UTCTimestamp
-    received_at: UTCTimestamp
+    requested_at: UTCTimestamp | None
+    received_at: UTCTimestamp | None
     available_at: UTCTimestamp
     availability_basis: Literal["s3_last_modified_plus_5m"]
     source_id: Nonempty
@@ -628,6 +642,13 @@ class NBMTextForecast(NBMTextObject):
 
     @model_validator(mode="after")
     def availability_and_high_period_are_explicit(self):
+        missing = self.requested_at is None or self.received_at is None
+        if missing != self.source_id.startswith("survey-archive-receipt-missing:"):
+            raise ValueError(
+                "Only explicitly identified survey archives may lack client receipt metadata"
+            )
+        if missing and (self.requested_at is not None or self.received_at is not None):
+            raise ValueError("Both unrecorded survey client timestamps must be null")
         if self.header_version_missing != (self.header_version is None):
             raise ValueError("Missing-version flag disagrees with printed version")
         if (

@@ -48,7 +48,7 @@ Done when there is a number for whether Baseline 1 beats market-implied probabil
 
 ## Phase 3: neural post-processor (January to February 2027)
 
-Inputs come first: Baseline 2 uses NBM text forecasts (2026-12-16), and the neural model must beat it. Implements the same `Forecaster` protocol. Trained with CRPS or NLL on archived seasons (reference: Rasp and Lerch, 2018). Split by date. PyTorch (MPS) vs MLX decided here.
+Inputs come first: Baseline 2 uses NBM text forecasts (2026-12-16), and the neural model must beat it. Before any neural work, the frozen Baseline 2 recipe runs on all seven configured cities and a blend test checks whether it adds information to the market price (2026-12-16). Implements the same `Forecaster` protocol. Trained with CRPS or NLL on archived seasons (reference: Rasp and Lerch, 2018). Split by date. PyTorch (MPS) vs MLX decided here.
 
 Done when it beats both baselines on CRPS on a held-out season, or the reason it doesn't is understood and logged.
 

@@ -144,6 +144,10 @@ def period_for_day(
     return candidates[0]
 
 
+class NativeFahrenheitReconstructionError(ValueError):
+    """Only the permitted integer reconstruction failure, not missing/invalid data."""
+
+
 def native_fahrenheit(kelvin: float, quantum_k: float, *, masked: bool = False) -> int:
     if masked or not math.isfinite(kelvin) or not 150 < kelvin < 350:
         raise ValueError("Missing or invalid station temperature")
@@ -154,7 +158,9 @@ def native_fahrenheit(kelvin: float, quantum_k: float, *, masked: bool = False) 
     bound = quantum_k * 0.5 * 1.8 + abs(kelvin) * 2**-23 * 1.8
     low, high = math.ceil(fahrenheit - bound), math.floor(fahrenheit + bound)
     if low != high:
-        raise ValueError("Native Fahrenheit is ambiguous or outside packing precision")
+        raise NativeFahrenheitReconstructionError(
+            "Native Fahrenheit is ambiguous or outside packing precision"
+        )
     return low
 
 

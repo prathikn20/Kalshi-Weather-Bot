@@ -158,6 +158,11 @@ def file_checksums(path: Path) -> tuple[int, str, str]:
 
 
 def atomic_json(path: Path, value: dict) -> None:
+    from kwb.ops.download_budget import TaskDiskBudget
+
+    budget = TaskDiskBudget.from_environment()
+    if budget:
+        budget.check(2 * len(json.dumps(value).encode()))
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
     try:
@@ -471,6 +476,103 @@ class Store:
         )
         return [MarketSnapshot.model_validate(r) for r in rows]
 
+    def get_nbm_card_raw(self, station, key, etag):
+        """Read a completed raw card cache identity for parser replay only."""
+        from kwb.schemas import NBMTextRaw
+        from kwb.stations import get_station
+
+        get_station(station)
+        identity = hashlib.sha256((key + etag).encode()).hexdigest()
+        if station != "KNYC":
+            identity = station + "-" + identity
+        raw = NBMTextRaw.model_validate_json(
+            (self.root / "cards" / (identity + ".json")).read_bytes()
+        )
+        if (raw.object.key, raw.object.etag) != (key, etag):
+            raise StoreError("Raw card cache identity disagrees with its object")
+        return raw
+
+    def iter_nbm_card_raw(self):
+        """Yield station-qualified raw cache records, preserving legacy NYC names."""
+        from kwb.schemas import NBMTextRaw
+
+        for path in sorted((self.root / "cards").glob("*.json")):
+            station = path.name.split("-", 1)[0] if "-" in path.name else "KNYC"
+            raw = NBMTextRaw.model_validate_json(path.read_bytes())
+            identity = hashlib.sha256((raw.object.key + raw.object.etag).encode()).hexdigest()
+            expected = (station + "-" if station != "KNYC" else "") + identity + ".json"
+            if path.name != expected:
+                raise StoreError("Raw card cache filename disagrees with its identity")
+            yield station, self.get_nbm_card_raw(station, raw.object.key, raw.object.etag)
+
+    def iter_nbm_survey_raw(self, stations):
+        """Expose retained full survey bytes without inventing absent client timestamps."""
+        import base64
+        import sqlite3
+        from email.utils import parsedate_to_datetime
+
+        from kwb.parse.nbm_text import HEADER
+        from kwb.schemas import NBMTextObject, NBMTextRaw
+
+        database = sqlite3.connect(
+            "file:" + str(self.root / "requests.sqlite") + "?mode=ro", uri=True
+        )
+        try:
+            for url, relative, size, headers in database.execute(
+                "SELECT url,file,bytes,headers FROM requests WHERE kind='object' "
+                "AND range_header IS NULL AND error IS NULL AND status=200 "
+                "AND url LIKE '%/text/blend_nb%'"
+            ):
+                path = Path(relative)
+                if path.is_absolute() or ".." in path.parts:
+                    raise StoreError("Unsafe survey response path")
+                body = (self.root / path).read_bytes()
+                if len(body) != size:
+                    raise StoreError("Survey archive body length differs from its ledger")
+                key = url.split(".com/", 1)[1]
+                cycle = datetime.strptime(key[6:14] + key[15:17], "%Y%m%d%H").replace(tzinfo=UTC)
+                product = "NBP" if "nbptx" in key else "NBS"
+                if cycle.hour not in ((13, 7) if product == "NBP" else (17, 16, 15, 14, 13, 12)):
+                    continue
+                hdrs = {k.lower(): v for k, v in json.loads(headers).items()}
+                obj = NBMTextObject(
+                    bucket="noaa-nbm-grib2-pds",
+                    key=key,
+                    product=product,
+                    cycle_at=cycle,
+                    etag=hdrs["etag"],
+                    object_size=len(body),
+                    last_modified=parsedate_to_datetime(hdrs["last-modified"]),
+                )
+                all_headers = list(HEADER.finditer(body))
+                source_sha = hashlib.sha256(body).hexdigest()
+                for i, header in enumerate(all_headers):
+                    station = header[1].decode("ascii")
+                    if station not in stations:
+                        continue
+                    begin = header.start()
+                    end = all_headers[i + 1].end() if i + 1 < len(all_headers) else len(body)
+                    excerpt = body[begin:end]
+                    yield (
+                        station,
+                        NBMTextRaw(
+                            object=obj,
+                            requested_at=None,
+                            received_at=None,
+                            http_status=200,
+                            headers=hdrs,
+                            range_start=begin,
+                            range_end=end - 1,
+                            body_base64=base64.b64encode(excerpt).decode(),
+                            source_sha256=hashlib.sha256(excerpt).hexdigest(),
+                            original_client_receipt_missing=True,
+                            archive_source=str((self.root / path).resolve()),
+                            archive_source_sha256=source_sha,
+                        ),
+                    )
+        finally:
+            database.close()
+
     def iter_nbm_raw(self):
         """Replay archived range responses without direct raw reads in parsers."""
         for path in sorted(self.root.glob("*/*.json.gz")):
@@ -489,6 +591,11 @@ class Store:
         return manifest
 
     def publish_nbm_text(self, rows):
+        from kwb.ops.download_budget import TaskDiskBudget
+
+        budget = TaskDiskBudget.from_environment()
+        if budget:
+            budget.check(4_000_000)
         import pyarrow as pa
         import pyarrow.parquet as pq
 
@@ -499,9 +606,9 @@ class Store:
         model = NBPForecast if rows[0].product == "NBP" else NBSForecast
         rows = sorted(
             [model.model_validate(r.model_dump()) for r in rows],
-            key=lambda r: (r.target_date, r.cycle_at, r.key, r.etag),
+            key=lambda r: (r.target_date, r.cycle_at, r.key, r.etag, r.station),
         )
-        if len({(r.key, r.etag, r.target_date) for r in rows}) != len(rows):
+        if len({(r.station, r.key, r.etag, r.target_date) for r in rows}) != len(rows):
             raise StoreError("Duplicate NBM row")
         self.root.mkdir(parents=True, exist_ok=True)
         with (self.root / ".nbm.lock").open("a") as lock:
@@ -512,6 +619,8 @@ class Store:
                 payload = json.dumps(row.model_dump(mode="json"), sort_keys=True).encode()
                 digest = hashlib.sha256(payload).hexdigest()
                 identity = row.key + "/" + row.etag + "/" + str(row.target_date)
+                if row.station != "KNYC":
+                    identity = row.station + "/" + identity
                 if identity in manifest["objects"]:
                     old = manifest["objects"][identity]
                     if old["row_sha256"] != digest:
@@ -526,11 +635,17 @@ class Store:
                         dtype = pa.int64()
                     elif field.annotation is bool:
                         dtype = pa.bool_()
-                    elif field.annotation is datetime:
+                    elif field.annotation is datetime or name in {"requested_at", "received_at"}:
                         dtype = pa.timestamp("us", tz="UTC")
                     elif name == "target_date":
                         dtype = pa.date32()
-                    fields.append(pa.field(name, dtype, nullable=name == "header_version"))
+                    fields.append(
+                        pa.field(
+                            name,
+                            dtype,
+                            nullable=name in {"header_version", "requested_at", "received_at"},
+                        )
+                    )
                 table = pa.Table.from_pylist([row.model_dump()], schema=pa.schema(fields))
                 path = self.root / "shards" / (digest + ".parquet")
                 path.parent.mkdir(exist_ok=True)
@@ -558,7 +673,15 @@ class Store:
 
         as_of = aware_utc(as_of)
         files = []
-        for entry in self._nbm_manifest()["objects"].values():
+        for identity, entry in self._nbm_manifest()["objects"].items():
+            # Legacy unqualified identities are NYC; new cities have explicit prefixes.
+            station_matches = (
+                identity.startswith("blend.")
+                if station == "KNYC"
+                else identity.startswith(station + "/")
+            )
+            if not station_matches:
+                continue
             if entry["product"] != product or datetime.fromisoformat(entry["available_at"]) > as_of:
                 continue
             path = self.root / entry["file"]
@@ -601,6 +724,11 @@ class Store:
 
     def publish_forecasts(self, rows: list[NWSForecast]) -> bool:
         """Publish one complete object's rows; equivalent reruns retain all bytes."""
+        from kwb.ops.download_budget import TaskDiskBudget
+
+        budget = TaskDiskBudget.from_environment()
+        if budget:
+            budget.check(4_000_000)
         import pyarrow as pa
         import pyarrow.parquet as pq
 
@@ -717,6 +845,11 @@ class Store:
 
     def publish_climate_highs(self, rows: list[ClimateHigh]) -> bool:
         """Publish one complete source envelope without replacing older products."""
+        from kwb.ops.download_budget import TaskDiskBudget
+
+        budget = TaskDiskBudget.from_environment()
+        if budget:
+            budget.check(4_000_000)
         import pyarrow as pa
         import pyarrow.parquet as pq
 
@@ -787,6 +920,10 @@ class Store:
                 temp.unlink(missing_ok=True)
         return True
 
+    def get_climate_issuances(self, station: str, as_of: datetime) -> list[ClimateHigh]:
+        as_of = aware_utc(as_of)
+        return [r for r in self._climate_rows() if r.station == station and r.available_at <= as_of]
+
     def get_climate_highs(self, station: str, as_of: datetime) -> list[ClimateHigh]:
         """Return the latest visible product per day, retaining nonfinal/M rows."""
         as_of = aware_utc(as_of)
@@ -807,9 +944,7 @@ class Store:
     def climate_reader(self, station: str, as_of: datetime):
         """Pin all visible revisions, not just the latest at the cache horizon."""
         as_of = aware_utc(as_of)
-        rows = tuple(
-            r for r in self._climate_rows() if r.station == station and r.available_at <= as_of
-        )
+        rows = tuple(r for r in self.get_climate_issuances(station, as_of))
         return ClimateReader(rows, as_of)
 
     def get_observed_target_dates(self, series: str, as_of: datetime) -> list:

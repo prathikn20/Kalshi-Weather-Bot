@@ -7,6 +7,7 @@ from pathlib import Path
 from kwb.parse.ndfd import (
     GridSpec,
     MaxTPeriod,
+    NativeFahrenheitReconstructionError,
     ObjectInfo,
     PointForecast,
     Station,
@@ -57,7 +58,23 @@ def inspect_periods(path: Path) -> tuple[MaxTPeriod, ...]:
         return tuple(message_period(message) for message in messages)
 
 
-def extract_points(message, obj: ObjectInfo, stations: Sequence[Station], *, lag: timedelta):
+def validate_station_cell(grid, station, cell):
+    from pyproj import Proj
+
+    proj = Proj(grid.projection)
+    x0, y0 = proj(grid.first_longitude, grid.first_latitude)
+    x, y = proj(station.longitude, station.latitude)
+    fx, fy = (x - x0) / grid.dx, (y - y0) / grid.dy
+    if not (cell.column - 0.5 <= fx < cell.column + 0.5 and cell.row - 0.5 <= fy < cell.row + 0.5):
+        raise ValueError("Grid cell does not contain the requested station")
+    lon, lat = proj(x0 + cell.column * grid.dx, y0 + cell.row * grid.dy, inverse=True)
+    if (cell.centre_latitude, cell.centre_longitude) != (lat, lon):
+        raise ValueError("Grid cell centre differs from its GRIB location")
+
+
+def extract_points(
+    message, obj: ObjectInfo, stations: Sequence[Station], *, lag: timedelta, native_failures=None
+):
     import numpy as np
 
     validate_lag(lag)
@@ -71,13 +88,30 @@ def extract_points(message, obj: ObjectInfo, stations: Sequence[Station], *, lag
     quantum = 2.0**message.binScaleFactor * 10.0 ** (-message.decScaleFactor)
     try:
         for station, cell in zip(stations, cells, strict=True):
+            validate_station_cell(grid, station, cell)
             value = field[cell.row, cell.column]
             masked = bool(np.ma.is_masked(value))
             # grib2io applies bitmaps and complex-packing missing values to NaN.
             if message.bitmap is not None and not message.bitmap[cell.row, cell.column]:
                 masked = True
             kelvin = float(value) if not masked else float("nan")
-            native = native_fahrenheit(kelvin, quantum, masked=masked)
+            try:
+                native = native_fahrenheit(kelvin, quantum, masked=masked)
+            except NativeFahrenheitReconstructionError as error:
+                if native_failures is None:
+                    raise
+                native_failures.append(
+                    dict(
+                        station=station.station,
+                        key=obj.key,
+                        period_start=period.start.isoformat(),
+                        period_end=period.end.isoformat(),
+                        kelvin=kelvin,
+                        packing_quantum_k=quantum,
+                        reason=str(error),
+                    )
+                )
+                continue
             yield PointForecast(
                 station,
                 obj,
@@ -100,6 +134,7 @@ def decode_grib(
     *,
     lag: timedelta,
     periods: Sequence[MaxTPeriod] | None = None,
+    native_failures=None,
 ) -> Iterator[PointForecast]:
     import grib2io
 
@@ -108,4 +143,6 @@ def decode_grib(
         for message in messages:
             period = message_period(message)
             if periods is None or period in periods:
-                yield from extract_points(message, obj, stations, lag=lag)
+                yield from extract_points(
+                    message, obj, stations, lag=lag, native_failures=native_failures
+                )

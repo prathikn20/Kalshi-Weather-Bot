@@ -96,7 +96,15 @@ class NDFDCache:
     def close(self):
         self.db.close()
 
-    def fetch_object(self, obj: ObjectInfo) -> Path:
+    def get_cached_object(self, obj: ObjectInfo) -> Path:
+        """Verify an existing GRIB without allowing a network fallback."""
+        if self.db.execute("SELECT 1 FROM objects WHERE key=?", (obj.key,)).fetchone() is None:
+            raise FileNotFoundError(
+                "Required NDFD object is absent from the existing cache: " + obj.key
+            )
+        return self.fetch_object(obj, cached_only=True)
+
+    def fetch_object(self, obj: ObjectInfo, *, cached_only=False) -> Path:
         key = PurePosixPath(obj.key)
         if key.is_absolute() or ".." in key.parts or not obj.key.startswith("wmo/maxt/"):
             raise ValueError("Unsafe NDFD key")
@@ -114,6 +122,10 @@ class NDFDCache:
             return path
         if path.exists():
             raise ValueError("Unmanifested cache file; refusing to overwrite")
+        if cached_only:
+            raise FileNotFoundError(
+                "Required NDFD object is absent from the existing cache: " + obj.key
+            )
         body, headers, received = self.http.get(BASE_URL + obj.key)
         if len(body) != obj.size or headers.get("etag") != obj.etag:
             raise ValueError("Downloaded object differs from listing size/ETag")

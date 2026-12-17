@@ -1,0 +1,11 @@
+station,climate_date,key,reason,evidence
+KDEN,2020-11-27,wmo/maxt/2020/11/26/YGUZ98_KWBN_202011261718,native-Fahrenheit reconstruction failed,state/phase3-cities/ndfd-native-failures.json
+KDEN,2020-11-28,wmo/maxt/2020/11/27/YGUZ98_KWBN_202011271718,native-Fahrenheit reconstruction failed,state/phase3-cities/ndfd-native-failures.json
+KDEN,2020-11-29,wmo/maxt/2020/11/28/YGUZ98_KWBN_202011281717,native-Fahrenheit reconstruction failed,state/phase3-cities/ndfd-native-failures.json
+KDEN,2020-11-30,wmo/maxt/2020/11/29/YGUZ98_KWBN_202011291718,native-Fahrenheit reconstruction failed,state/phase3-cities/ndfd-native-failures.json
+KAUS,2021-09-03,wmo/maxt/2021/09/02/YGUZ98_KWBN_202109021718,native-Fahrenheit reconstruction failed,state/phase3-cities/ndfd-native-failures.json
+KAUS,2022-12-03,wmo/maxt/2022/12/02/YGUZ98_KWBN_202212021719,native-Fahrenheit reconstruction failed,state/phase3-cities/ndfd-native-failures.json
+KLAX,2022-12-03,wmo/maxt/2022/12/02/YGUZ98_KWBN_202212021719,native-Fahrenheit reconstruction failed,state/phase3-cities/ndfd-native-failures.json
+KMIA,2022-12-03,wmo/maxt/2022/12/02/YGUZ98_KWBN_202212021719,native-Fahrenheit reconstruction failed,state/phase3-cities/ndfd-native-failures.json
+KLAX,2023-10-24,wmo/maxt/2023/10/23/YGUZ98_KWBN_202310231720,native-Fahrenheit reconstruction failed,state/phase3-cities/ndfd-native-failures.json
+KLAX,2023-10-25,wmo/maxt/2023/10/24/YGUZ98_KWBN_202310241721,native-Fahrenheit reconstruction failed,state/phase3-cities/ndfd-native-failures.json
