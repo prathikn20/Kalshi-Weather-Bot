@@ -19,4 +19,4 @@ jobs:
         run: bash scripts/setup_ndfd.sh
       - run: uv run ruff check .
       - run: uv run ruff format --check .
-      - run: uv run --locked --group ndfd pytest
+      - run: uv run --locked --group ndfd --group neural pytest

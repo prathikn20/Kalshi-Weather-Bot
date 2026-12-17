@@ -1,0 +1,94 @@
+{
+  "ablation_policy": "validation-only; cannot change selection",
+  "activation": "SiLU",
+  "anchor": "mean(NDFD,NBS TXN)",
+  "baseline2_recipe_sha256": "d660373bd6459d2b4e8057728c2b602f7ffb88d09c6ebbd9586780d16c8681c4",
+  "decision": "18:00 UTC D-1",
+  "device": "cpu",
+  "dtype": "float64",
+  "evaluation": {
+    "absolute_tolerance": 0.001,
+    "bootstrap": "circular seven scored-date blocks",
+    "confidence": 0.95,
+    "minimum_stations": 4,
+    "resamples": 10000,
+    "seed": 20261217
+  },
+  "initialization": "Xavier hidden weights; zero biases; embedding Normal(0,.1); zero output weights; anchor mean and 2 F scale; mixture means anchor +/-.5 F",
+  "input_manifests": {
+    "data/climate/climate-manifest.json": "b8b65424dcb3feb9671bdf6b778710b3fc0b2ec2c1aacfd060f44c5ee27d5181",
+    "data/nbm_text/nbm-manifest.json": "753f62dc6f76435f4ec1a967021d9c9ff8641f03bb12076af84e899e1777df9b",
+    "data/nws_forecasts/forecast-manifest.json": "39d7e1ed358a2543d3a7d6d106835f0f9914cd9c649ccf899a656ee6d9c6a3c1"
+  },
+  "integer_cdf": "G(floor(x)+0.5)",
+  "numpy": "2.5.4",
+  "objective": "continuous closed-form normal-mixture CRPS, averaged within date then across dates",
+  "optimizer": {
+    "betas": [
+      0.9,
+      0.999
+    ],
+    "epsilon": 1e-08,
+    "gradient_norm_cap": 10,
+    "learning_rate": 0.01,
+    "name": "AdamW",
+    "weight_decay": 0.0001
+  },
+  "overnight": "eligible TMP06/09/12, structural TMP06 mask for Mountain/Pacific",
+  "refit": "first target date of each calendar quarter at its D-1 decision",
+  "rolling_errors": "last exactly 10 and 30 visible final anchor errors; require 30",
+  "scale": ".1+softplus(raw)",
+  "selected": {
+    "feature_set": "L",
+    "hidden_layers": [
+      32
+    ],
+    "output": "normal",
+    "rolling_errors": true,
+    "seeds": [
+      20261217,
+      20261218,
+      20261219,
+      20261220,
+      20261221
+    ],
+    "station_embedding": true
+  },
+  "selection": "integer-CDF CRPS on common station-days; at least four stations per date; equal date weight; listed-order ties",
+  "stage1": {
+    "maximum_epochs": 400,
+    "minimum_improvement": 1e-05,
+    "minimum_monitor_dates": 15,
+    "minimum_training_dates": 90,
+    "monitor": "last ceil(15% of unique dates)",
+    "patience": 30,
+    "scaling": "fitting dates only"
+  },
+  "stage2": {
+    "dates": "all visible training dates",
+    "early_stopping": false,
+    "epochs": "max(1,stage1 best epoch)",
+    "initialization": "restart same seed",
+    "monitoring": false,
+    "scaling": "recompute on all visible training dates"
+  },
+  "station_embedding_dimensions": 4,
+  "stations": [
+    "KNYC",
+    "KAUS",
+    "KMDW",
+    "KDEN",
+    "KLAX",
+    "KMIA",
+    "KPHL"
+  ],
+  "test_end": "2026-12-14",
+  "test_start": "2024-10-24",
+  "threads_per_process": 1,
+  "torch": "2.16.0",
+  "training_start": "2020-09-30",
+  "validation_beats_baseline2": true,
+  "validation_end": "2024-10-23",
+  "validation_sha256": "771610583f40ffaacc4ca39a512eec5be98cc6900c6721f3622e000e2c32df05",
+  "validation_start": "2021-05-01"
+}

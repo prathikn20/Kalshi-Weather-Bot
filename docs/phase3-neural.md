@@ -1,0 +1,88 @@
+# Pooled neural post-processor
+
+This forecasting experiment compares a pooled seven-station neural model with the
+frozen Baseline 2 recipe. It makes no trading claim. The original task and approval,
+progress, complete scores, weights, ledgers and mutation transcripts live locally
+under `state/phase3-neural/` in the main checkout.
+
+Install `uv sync --locked --group ndfd --group neural` for the full test suite.
+PyTorch 2.16.0 and NumPy 2.5.4 live only in the optional neural group. The Linux
+source is the explicit CPU wheel index; macOS uses its Apple Silicon PyPI wheel.
+All numerical imports are lazy. Tests importing torch execute in child processes
+to preserve the existing Linux compactor RSS test's process memory isolation.
+
+The wheel/source setup follows [uv's PyTorch guide](https://docs.astral.sh/uv/guides/integration/pytorch/)
+and [dependency groups](https://docs.astral.sh/uv/concepts/projects/dependencies/).
+Availability was checked against the [PyPI release metadata](https://pypi.org/pypi/torch/json)
+and [official CPU wheel index](https://download.pytorch.org/whl/cpu/torch/).
+The newest stable version had Python 3.12 wheels for both requested platforms and
+passed NumPy interoperability locally; no fallback release was needed.
+
+Eight candidates cross S/L features, hidden widths 32/(64,32), and normal/two-normal
+output. Five seeds (20261217 through 20261221) use independent CPU float64 training,
+one thread per process, deterministic algorithms, four station embedding dimensions,
+SiLU activations and full-batch AdamW (learning rate .01, betas .9/.999, epsilon
+1e-8, weight decay 1e-4, gradient norm cap 10). Means correct the mean of NDFD and
+NBS TXN; scales are .1 + softplus, with softmax mixture weights. The seed CDFs are
+averaged, preserving all component spreads and between-seed uncertainty.
+Computed ensemble weights close the unit simplex exactly; invalid input weights
+raise. CDF probabilities are never clipped.
+
+Every fit uses earlier target dates from 2020-09-30 whose final CLI labels are
+visible at the quarter's first target-day decision (D-1 18Z). Historical predictors
+and rolling errors use each historical row's own D-1 18Z cutoff. Rolling errors
+require 30 eligible earlier errors, using the last 10/30 visible final labels.
+Forecast selection and final-label semantics reuse existing accessors and helpers.
+
+Stage one holds out the last ceil(15% of distinct dates) across all stations.
+It fits scaling on the other dates and chooses the best epoch with a 400-epoch
+maximum, patience 30 and minimum improvement 1e-5 F. At least 90 fitting and 15
+monitoring dates are required. Stage two restarts the same seed's initialization,
+recomputes scaling using every visible fitting date, and trains exactly the chosen
+epoch count (at least one). Stage two has no monitor or early stopping. Only its
+weights predict. Reports retain every seed's best epoch and whether stage one
+reached 400; the limit is never increased.
+
+Scaling and loss give dates equal weight, averaging stations within each date.
+Stage two deliberately includes stage one's monitoring dates, recovering the most
+recent season without using them to select a second epoch count. Constant feature
+columns have scale one, explicitly rather than a numerical divide-by-zero fill.
+Eligible overnight slots are Eastern/Central 06/09/12Z, Mountain/Pacific 09/12Z.
+The fixed L tensor masks the structurally ineligible 06Z slot to zero and excludes
+it from scaling; missing eligible values reject the row. S has five weather fields;
+L additionally includes all supplied percentiles, XND, overnight TMP, seasonality,
+coordinates and rolling errors. Seasonality uses the current year's 365/366-day
+length. Each missing input or insufficient history has an explicit ledger reason.
+
+Training uses the continuous [normal-mixture CRPS formula](https://scoringrules.readthedocs.io/en/latest/generated/scoringrules.crps_mixnorm.html),
+from [Grimit et al. (2006)](https://doi.org/10.1256/qj.05.235).
+Evaluation retains the existing integer-high CDF integrator and tolerance, with
+cdf(x)=G(floor(x)+.5) and explicit componentwise omitted-tail bounds. These are
+different objectives because settlement highs are integer-valued.
+
+Validation is 2021-05-01 through 2024-10-23, with the first fit on 2021-04-01.
+Selection uses the identical intersection for all eight candidates and Baseline 2,
+at least four stations per date, then date means. Ablations cannot alter the winner.
+A candidate must strictly beat Baseline 2 to unlock the fixed test interval.
+Otherwise the test remains untouched and the negative validation result is final.
+
+Conditional test scoring requires a committed config and unchanged production
+source. An exclusive main-root registry prevents a second test scoring even under
+another output path. Every successful distribution freezes before scoring-label
+lookups. Frozen Baseline 2 scores pair only on identical captured observations.
+Primary inference uses circular seven-date blocks, 10,000 resamples, seed 20261217.
+Per-station CRPS/Holm, market Brier and seven-city blends are exploratory. The new
+panel adapter includes NYC without changing the old experiment's NYC exclusions.
+Market comparisons reuse existing collected/candle validity and scoring loops.
+
+Run from the worktree, passing the main root explicitly:
+
+```sh
+uv run --locked --group neural python -m kwb.eval.neural pilot --root /absolute/main --output /absolute/main/state/phase3-neural/pilot --workers 2
+uv run --locked --group neural python -m kwb.eval.neural select --root /absolute/main --output /absolute/main/state/phase3-neural/validation --workers 2
+```
+
+Independent one-thread seed workers return identical artifacts to serial training.
+All task environments, caches, checkpoints and reports share the four-billion-byte
+new-disk budget and ten-billion-byte minimum free-space guard. Data and raw inputs
+are read-only; nothing is downloaded from weather or Kalshi providers or deleted.

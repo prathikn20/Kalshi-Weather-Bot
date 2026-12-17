@@ -19,7 +19,7 @@ Use Python 3.12 and uv from the repository root:
 
 ```sh
 uv sync
-uv run pytest -q
+uv run --group neural pytest -q
 uv run ruff check .
 uv run ruff format --check .
 ```
