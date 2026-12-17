@@ -560,7 +560,7 @@ def run_ndfd(root):
                             "STOP: more than ten NDFD reconstruction exceptions for " + station
                         )
                     with exception_file.open("w", newline="") as stream:
-                        writer = csv.DictWriter(stream, fieldnames=columns)
+                        writer = csv.DictWriter(stream, fieldnames=columns, lineterminator="\n")
                         writer.writeheader()
                         writer.writerows(exceptions.values())
                     break

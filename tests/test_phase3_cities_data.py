@@ -648,3 +648,26 @@ def test_a_data_disk_stop_prevents_any_nbm_network_request(tmp_path):
     with pytest.raises(RuntimeError, match="twelve GB"):
         collector.read_range(real_card().object, 100, 2099, station="KPHL")
     assert calls == []
+
+
+def test_resuming_cli_acquisition_uses_completed_raw_responses_without_a_network_request(tmp_path):
+    import shutil
+
+    from kwb.collectors.climate import ClimateCollector
+
+    raw = tmp_path / "raw"
+    paths = {}
+    for station in CITIES:
+        fixture = next((Path("tests/fixtures/cities_cli") / station).glob("*.json.gz"))
+        destination = raw / fixture.name[:10] / fixture.name
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(fixture, destination)
+        paths[station] = destination
+    before = {s: hashlib.sha256(p.read_bytes()).hexdigest() for s, p in paths.items()}
+    calls = []
+    collector = ClimateCollector(raw, open_url=lambda *a, **k: calls.append(True))
+    for station in CITIES:
+        assert collector.collect(station, [2023]) == [paths[station]]
+        assert collector.collect(station, [2023]) == [paths[station]]
+    assert calls == []
+    assert before == {s: hashlib.sha256(p.read_bytes()).hexdigest() for s, p in paths.items()}

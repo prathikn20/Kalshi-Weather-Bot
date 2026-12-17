@@ -70,6 +70,29 @@ dates from 2021-05-01 through 2026-12-14. Forecasts must be visible at D−1 18Z
 numeric CLI labels are checked at the audit cutoff. Product and forecast-only
 counts are reported as well. More than two unusable cities stops the task.
 
+The completed audit retains all six new cities. Missing counts on the 2,054 dates:
+
+| Station | CLI | NDFD | NBP | NBS | Union |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| KAUS | 1 | 2 | 1 | 2 | 5 |
+| KMDW | 0 | 0 | 1 | 1 | 1 |
+| KDEN | 2 | 0 | 1 | 2 | 4 |
+| KLAX | 5 | 3 | 1 | 1 | 9 |
+| KMIA | 14 | 1 | 1 | 1 | 16 |
+| KPHL | 4 | 0 | 1 | 1 | 5 |
+
+The full NBM stage accounts for 27,204 station/product/dates, with 27,109 usable
+selected inputs. Final offline recovery retains 27,131 distinct stored cards,
+including alternative cycles; every stored row reconstructs exactly from its raw
+identity. A completed rerun makes zero requests and preserves every accounting row
+and ledger. The full stage used 29,064 additional requests and 500,219,904 response
+bytes, separately from the two retained pilots.
+
+For every new station, the stored null-version survey counts 42 NBP and 43 NBS
+cards, including alternative cycles, with target dates from 2026-11-04 through
+2026-12-14. The version remains metadata only. Each station also retains four NBP
+and two NBS survey-derived cards with explicit missing client receipt times.
+
 The complete stored KNYC rows, including revisions, are compared exactly with a
 pre-change snapshot. Both frozen recipes rebuild all 782 original distributions
 each at the original cutoffs, once after generalization and once after publication.

@@ -22,6 +22,12 @@ def main():
     forecast = "src/kwb/forecast/baseline2.py"
     mutants = [
         (
+            "cli-completed-response",
+            "src/kwb/collectors/climate.py",
+            [("if (station, year) in completed:", "if False:")],
+            "resuming_cli_acquisition",
+        ),
+        (
             "disk-growth-cap",
             "src/kwb/ops/download_budget.py",
             [('if state["high_water"] + reserved + extra > self.cap:', "if False:")],
