@@ -1,0 +1,3 @@
+# Real event and per-market pilot responses
+
+Captured 2026-12-17 from the public Kalshi endpoints for KXHIGHAUS-26DEC14, after the city rules were committed. The complete six-city pilot passed exact semantic parity; its full archives and report remain under the task raw/state directories. These fixtures retain the first two actual candle rows per market and their matching per-market rows, preserving all retained values, request bounds, adjusted end, original receipt times and envelope fields. Only candle arrays and JSON whitespace are trimmed. `provenance.json` pins the original raw source and the trimmed fixture bytes. This small parser oracle does not replace the full coverage pilot.

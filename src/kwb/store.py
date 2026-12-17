@@ -354,7 +354,12 @@ class Store:
                 raise StoreError("Unsafe candle shard path")
         return manifest
 
-    def publish_market_candles(self, rows: list[MarketCandle]) -> bool:
+    def publish_market_candles(self, rows: list[MarketCandle], *, source_partition=None) -> bool:
+        from kwb.ops.download_budget import TaskDiskBudget
+
+        budget = TaskDiskBudget.from_environment()
+        if budget:
+            budget.check(20_000_000)
         import pyarrow as pa
         import pyarrow.parquet as pq
 
@@ -368,14 +373,19 @@ class Store:
             raise StoreError("A candle shard must describe one raw response and market")
         if len({r.end_period_at for r in rows}) != len(rows):
             raise StoreError("Duplicate candle period")
+        if source_partition is not None and source_partition != rows[0].ticker:
+            raise StoreError("Event source partition must be the exact market ticker")
+        identity = rows[0].source_id + (
+            "/" + source_partition if source_partition is not None else ""
+        )
         canonical = json.dumps([r.model_dump(mode="json") for r in rows], sort_keys=True).encode()
         row_sha = hashlib.sha256(canonical).hexdigest()
         self.root.mkdir(parents=True, exist_ok=True)
         with (self.root / ".candles.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             manifest = self._candle_manifest()
-            if rows[0].source_id in manifest["sources"]:
-                old = manifest["sources"][rows[0].source_id]
+            if identity in manifest["sources"]:
+                old = manifest["sources"][identity]
                 if (
                     old["row_sha256"] != row_sha
                     or file_checksums(self.root / old["file"])[2] != old["sha256"]
@@ -410,7 +420,7 @@ class Store:
             tmp = self.root / (str(relative) + ".tmp")
             pq.write_table(table, tmp)
             os.replace(tmp, self.root / relative)
-            manifest["sources"][rows[0].source_id] = {
+            manifest["sources"][identity] = {
                 "file": str(relative),
                 "row_sha256": row_sha,
                 "sha256": file_checksums(self.root / relative)[2],

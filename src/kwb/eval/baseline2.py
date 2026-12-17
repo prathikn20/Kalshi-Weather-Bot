@@ -126,11 +126,11 @@ def verify_config_commit(path, commit):
     ).stdout.strip()
 
 
-def score_test(model, climate, days, now, output, commit):
+def score_test(model, climate, days, now, output, commit, *, station="KNYC"):
     if days != dates(TEST_START, TEST_END):
         raise ValueError("Test scoring requires the entire fixed test interval")
-    report = run_test(model, climate, days, now, output, commit)
-    labels = {str(r.target_date): r for r in climate.get_climate_highs("KNYC", now)}
+    report = run_test(model, climate, days, now, output, commit, station=station)
+    labels = {str(r.target_date): r for r in climate.get_climate_highs(station, now)}
     for row in report["rows"]:
         row["observation"] = labels[row["day"]].label
     report["summary"]["center_mae"] = (

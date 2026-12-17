@@ -1,0 +1,44 @@
+[
+  {
+    "fixture": "event/2026-12-17T161818.322140Z.json.gz",
+    "original_path": "/Users/prathik/code/Kalshi-Weather-Bot/raw/kalshi_candles_cities_event_pilot/2026-12-17/2026-12-17T161818.322140Z.json.gz",
+    "original_sha256": "2e4a3ea57dfc1937d8fb576fd251c4aaceabc5d79e51fc6c413b128ccaf9a3b9",
+    "fixture_sha256": "96e651b6601ce8b26f97713ba41a590bbdfad5e707c67056f625a903ca7e8ea8"
+  },
+  {
+    "fixture": "markets/2026-12-17T161838.231490Z.json.gz",
+    "original_path": "/Users/prathik/code/Kalshi-Weather-Bot/raw/kalshi_candles_cities_event_pilot/2026-12-17/2026-12-17T161838.231490Z.json.gz",
+    "original_sha256": "30168c0247eeb1ce845eb744152484a0d37f9e0ff1192605483313a95f4f1677",
+    "fixture_sha256": "78a1889600681998f20e7e9c6872985c15d66484902a4d51b82de2fec43eb9e1"
+  },
+  {
+    "fixture": "markets/2026-12-17T161830.235458Z.json.gz",
+    "original_path": "/Users/prathik/code/Kalshi-Weather-Bot/raw/kalshi_candles_cities_event_pilot/2026-12-17/2026-12-17T161830.235458Z.json.gz",
+    "original_sha256": "d75b006bb1a2d789345ee25cb6bcce7ff960ccbaa72f819179cceb868d3936c5",
+    "fixture_sha256": "46d3eb91b039f996bfa630e6b8f28308fd733612904315367e2db763cbd31364"
+  },
+  {
+    "fixture": "markets/2026-12-17T161832.245189Z.json.gz",
+    "original_path": "/Users/prathik/code/Kalshi-Weather-Bot/raw/kalshi_candles_cities_event_pilot/2026-12-17/2026-12-17T161832.245189Z.json.gz",
+    "original_sha256": "0a58ed2f1ad0f88de9fdceff7e9cb2b154d303de0134267c1b0a68b5784743fb",
+    "fixture_sha256": "f1e96bd44c328b99e0b387d308ddadf2198a1a423918526106144042da97dd9b"
+  },
+  {
+    "fixture": "markets/2026-12-17T161834.293340Z.json.gz",
+    "original_path": "/Users/prathik/code/Kalshi-Weather-Bot/raw/kalshi_candles_cities_event_pilot/2026-12-17/2026-12-17T161834.293340Z.json.gz",
+    "original_sha256": "1d4857616439b5d7152aa8c14f416b5dfbd43b2f8d0b3a91ab1d2751d561435a",
+    "fixture_sha256": "9ca38319d8da3dd73bbcbf9867e88fb3c4b5207f6ed6bd3d5a22a607935c1047"
+  },
+  {
+    "fixture": "markets/2026-12-17T161836.290512Z.json.gz",
+    "original_path": "/Users/prathik/code/Kalshi-Weather-Bot/raw/kalshi_candles_cities_event_pilot/2026-12-17/2026-12-17T161836.290512Z.json.gz",
+    "original_sha256": "6845a3329fe341fb1e01e6fc13c5d9a1ee8903f8ed3f360fb16ae6f6005bfa13",
+    "fixture_sha256": "d7421e04352e919480270ff5b41fec7de4e3824106ec59e555c4e9f4d3e579d8"
+  },
+  {
+    "fixture": "markets/2026-12-17T161840.272469Z.json.gz",
+    "original_path": "/Users/prathik/code/Kalshi-Weather-Bot/raw/kalshi_candles_cities_event_pilot/2026-12-17/2026-12-17T161840.272469Z.json.gz",
+    "original_sha256": "8b2929f5cf948e0a9a9714f2ebe514f85ccd699b0e15ed3f910edf589edceae1",
+    "fixture_sha256": "fee777ec85bbeb13dfea3f10632c807a61b6348d253a5b9c7410387ea90add87"
+  }
+]

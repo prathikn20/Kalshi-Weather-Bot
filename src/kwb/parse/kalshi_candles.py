@@ -10,6 +10,30 @@ from kwb.schemas import HistoricalCandleResponseInput, LiveCandleResponseInput, 
 from kwb.store import Store, atomic_json, read_envelopes, strict_json
 
 
+def candle_row(c, market, raw, *, tier):
+    env = raw.envelope
+    ticker = market["ticker"]
+    period = datetime.fromtimestamp(c.end_period_ts, UTC)
+    suffix = "" if tier == "historical" else "_dollars"
+    return MarketCandle(
+        ticker=ticker,
+        series_ticker=market["series_ticker"],
+        event_ticker=market["event_ticker"],
+        target_date=datetime.fromisoformat(market["target_date"]).date(),
+        end_period_at=period,
+        period_interval=1,
+        yes_bid_dollars=getattr(c.yes_bid, "close" + suffix),
+        yes_ask_dollars=getattr(c.yes_ask, "close" + suffix),
+        available_at=period + timedelta(seconds=60),
+        availability_basis="period_end_plus_60s",
+        requested_at=env.requested_at,
+        received_at=env.received_at,
+        source_id=raw.source_id,
+        source_sha256=raw.sha256,
+        tier=tier,
+    )
+
+
 def parse(paths, store, metadata, *, report=None):
     report = report if report is not None else {"responses": 0, "rows": 0, "errors": []}
     try:
@@ -20,6 +44,29 @@ def parse(paths, store, metadata, *, report=None):
                 continue
             if env.http_status != 200:
                 raise ValueError(f"{item.locator}: HTTP {env.http_status}")
+            if "/events/" in env.request_url:
+                from kwb.collectors.city_events import validate_event_envelope
+
+                response, markets = validate_event_envelope(item, metadata)
+                for ticker, candles in zip(
+                    response.market_tickers, response.market_candlesticks, strict=True
+                ):
+                    rows = [
+                        candle_row(c, dict(markets[ticker], ticker=ticker), item, tier="live")
+                        for c in candles
+                    ]
+                    if rows:
+                        store.publish_market_candles(rows, source_partition=ticker)
+                    report["rows"] += len(rows)
+                report["responses"] += 1
+                report.setdefault("event_coverage", []).append(
+                    dict(
+                        url=env.request_url,
+                        **env.request_params,
+                        adjusted_end_ts=response.adjusted_end_ts,
+                    )
+                )
+                continue
             ticker = env.request_url.split("/")[-2]
             market = metadata[ticker]
             tier = market["tier"]
@@ -55,27 +102,7 @@ def parse(paths, store, metadata, *, report=None):
             for c in response.candlesticks:
                 if not start <= c.end_period_ts <= end:
                     raise ValueError("Candle outside request bounds")
-                period = datetime.fromtimestamp(c.end_period_ts, UTC)
-                suffix = "" if tier == "historical" else "_dollars"
-                rows.append(
-                    MarketCandle(
-                        ticker=ticker,
-                        series_ticker=market["series_ticker"],
-                        event_ticker=market["event_ticker"],
-                        target_date=datetime.fromisoformat(market["target_date"]).date(),
-                        end_period_at=period,
-                        period_interval=1,
-                        yes_bid_dollars=getattr(c.yes_bid, "close" + suffix),
-                        yes_ask_dollars=getattr(c.yes_ask, "close" + suffix),
-                        available_at=period + timedelta(seconds=60),
-                        availability_basis="period_end_plus_60s",
-                        requested_at=env.requested_at,
-                        received_at=env.received_at,
-                        source_id=item.source_id,
-                        source_sha256=item.sha256,
-                        tier=tier,
-                    )
-                )
+                rows.append(candle_row(c, dict(market, ticker=ticker), item, tier=tier))
             if rows:
                 store.publish_market_candles(rows)
             report["responses"] += 1
