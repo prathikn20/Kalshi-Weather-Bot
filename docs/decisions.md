@@ -113,6 +113,14 @@ One line per decision: date, decision, reason. Newest at the bottom. Append-only
 
 - 2026-12-16: The multi-city blend test sets the next step. If the model adds information beyond the price and beats the uniform control, work moves to fees and the decision layer for the cities tested. If not, the decision time or the inputs change before model complexity does, because a bigger model on the same public forecasts cannot supply information the price already holds.
 
+- 2026-12-17: The preregistered multi-city blend test found no added information. A model weight of 0.36, chosen on 2024-10-24 to 2025-12-31 across six new cities, made the market price worse on 346 dates in 2026: Brier +0.00126 with a 95% interval of +0.00040 to +0.00211. The uniform control's weight was 0, and no single city showed added information after Holm adjustment.
+- 2026-12-17: Two exploratory diagnostics on already seen dates. The same blend was 0.0013 better than the market over its fitting period and 0.0040 worse in 2026 Q4, consistent with prices absorbing public forecasts better over time. Comparing the model's 18:00 UTC forecasts with prices from 14:10 to 17:00 UTC still gave a best model weight of 0 at every time in the second half of 2026, so an earlier decision time on D-1 is not promising.
+- 2026-12-17: Phases 4 to 6 are on hold. There is no evidence of an edge at 18:00 UTC on D-1, so a decision layer, paper trading and market making for this strategy would have nothing to trade on. Reopening them needs new inputs or a different decision time that passes the same blend test.
+- 2026-12-17: The neural post-processor goes ahead as forecasting work, judged on CRPS against Baseline 2, with no trading claim. This narrows the 2026-12-16 rule that inputs change before model complexity: that rule still governs any return to trading. It is one model pooled over seven cities with a station embedding, because a single city has too few days to train on.
+- 2026-12-17: PyTorch on CPU, not MPS or MLX. The network is small, CPU runs are reproducible from fixed seeds, and CI can run the same code. It lives in an optional dependency group so the collectors on the VM never install it.
+
+- 2026-12-17: The neural model's one test scoring crashed while assembling its report, after all predictions were frozen and before any result was shown. It was finalized once from the same checksummed predictions, with forecast code and config unchanged from the pre-test commit, after a full rehearsal on Baseline 2's frozen predictions reproduced the published results. Lesson: rehearse the whole reporting path on known predictions before a one-time test.
+
 ## Open (answer during the spike)
 
 - Settlement value: how TWC's reported maximum relates to the NWS CLI value, and when KX* series switched: answered 2026-11-12 (refines 2026-11-07).

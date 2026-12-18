@@ -21,6 +21,7 @@ build-backend = "hatchling.build"
 packages = ["src/kwb"]
 
 [dependency-groups]
+neural = ["torch==2.16.0", "numpy==2.5.4"]
 dev = [
     "hypothesis==6.170.15",
     "pytest",
@@ -58,3 +59,11 @@ select = ["E", "F", "I", "UP", "B", "SIM", "DTZ"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra --strict-markers"
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
