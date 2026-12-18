@@ -705,3 +705,48 @@ class NBSForecast(NBMTextForecast):
             if getattr(self, f"tmp_{hour:02}_valid_at") != begin + timedelta(hours=hour):
                 raise ValueError("Overnight temperature has the wrong valid time")
         return self
+
+
+class LiveHistoryBatch(Boundary):
+    """Immutable selected inputs and all captured label revisions; no imputation."""
+
+    forecasts: tuple[NWSForecast, ...] = ()
+    nbp: tuple[NBPForecast, ...] = ()
+    nbs: tuple[NBSForecast, ...] = ()
+    climate: tuple[ClimateHigh, ...] = ()
+
+
+class LiveStationForecast(Boundary):
+    station: Literal["KAUS", "KMDW", "KDEN", "KLAX", "KMIA", "KNYC", "KPHL"]
+    baseline2: dict[str, Any] | None
+    neural: dict[str, Any] | None
+    features: tuple[float, ...] | None
+    eligible: tuple[bool, ...] | None
+    reasons: tuple[str, ...]
+    inputs: dict[str, Any]
+
+
+class LiveForecast(Boundary):
+    day: date
+    as_of: UTCTimestamp
+    run_at: UTCTimestamp
+    mode: Literal["candidate", "replay"]
+    code_commit: Nonempty
+    recipe_hashes: dict[str, str]
+    stations: tuple[LiveStationForecast, ...]
+
+    @model_validator(mode="after")
+    def forecast_has_the_fixed_cutoff_and_unique_stations(self):
+        cutoff = datetime.combine(self.day, datetime.min.time(), UTC) - timedelta(hours=6)
+        if self.as_of != cutoff or len({s.station for s in self.stations}) != len(self.stations):
+            raise ValueError("Invalid live cutoff or duplicate station")
+        return self
+
+
+class LivePublication(Boundary):
+    day: date
+    forecast_commit: Nonempty
+    activity_id: int
+    pushed_at: UTCTimestamp
+    ref: Literal["refs/heads/forecast-log", "refs/heads/forecast-log-rehearsal"]
+    status: Literal["live", "missed", "replay"]

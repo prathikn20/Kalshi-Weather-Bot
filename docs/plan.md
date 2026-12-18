@@ -50,7 +50,11 @@ Done when there is a number for whether Baseline 1 beats market-implied probabil
 
 Inputs come first: Baseline 2 uses NBM text forecasts (2026-12-16), and the neural model must beat it. Before any neural work, the frozen Baseline 2 recipe runs on all seven configured cities and a blend test checks whether it adds information to the market price (2026-12-16). Implements the same `Forecaster` protocol. Trained with CRPS or NLL on archived seasons (reference: Rasp and Lerch, 2018). Split by date. PyTorch on CPU, one model pooled over seven cities (2026-12-17).
 
-Done when it beats both baselines on CRPS on a held-out season, or the reason it doesn't is understood and logged.
+Done when it beats both baselines on CRPS on a held-out season, or the reason it doesn't is understood and logged. Met (2026-12-17, PR #38): the neural model beats Baseline 2 on the 2024-10-24 to 2026-12-14 test period. It beats Baseline 1 only by way of Baseline 2, which was compared with it for NYC.
+
+## Phase 3b: live forecast log (from 2026-12-17)
+
+Both frozen models publish daily forecasts for all seven cities before the outcome, through GitHub Actions. Done when 90 live dates are scored and the preregistered comparison is reported.
 
 ## Phase 4: pricing, decisions, backtest (on hold since 2026-12-17, with Phases 5 and 6: no edge shown at 18:00 UTC on D-1)
 
