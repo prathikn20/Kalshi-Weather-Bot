@@ -82,7 +82,7 @@ jobs:
           from kwb.ops.live_log import publish
           root = Path(os.environ['LOG_ROOT'])
           result = Path(os.environ['RUNNER_TEMP']) / 'linux-rehearsal.json'
-          publish(root, 'forecast-log-rehearsal', {'rehearsal/linux.json': result.read_bytes()}, 'Record Linux replay and retraining weights')
+          publish(root, 'forecast-log-rehearsal', {f"rehearsal/linux-{os.environ['GITHUB_RUN_ID']}.json": result.read_bytes()}, 'Record Linux replay and retraining weights')
           PY
       - name: Publish forecast then score visible labels
         env:

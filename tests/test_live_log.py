@@ -6,6 +6,7 @@ import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from threading import Barrier, Event
 from types import SimpleNamespace
 
 import pytest
@@ -149,17 +150,34 @@ def test_concurrent_publishers_preserve_one_forecast_and_every_successful_commit
         capture_output=True,
     )
 
+    barrier = Barrier(2)
+    first_published = Event()
+
     def write(root, text):
-        return live.publish(
+        first = True
+
+        def meet():
+            nonlocal first
+            if first:
+                first = False
+                barrier.wait(timeout=20)
+                if root == b:
+                    assert first_published.wait(timeout=20)
+
+        result = live.publish(
             root,
             "forecast-log-rehearsal",
             {"forecasts/day.json": text},
             "Forecast",
             transaction="forecasts/day.json",
+            before_push=meet,
         )
+        if root == a:
+            first_published.set()
+        return result
 
     with ThreadPoolExecutor(2) as pool:
-        list(pool.map(lambda args: write(*args), [(a, b"a"), (b, b"b")]))
+        forecast_tips = list(pool.map(lambda args: write(*args), [(a, b"a"), (b, b"b")]))
     with ThreadPoolExecutor(2) as pool:
         tips = list(
             pool.map(
@@ -169,6 +187,7 @@ def test_concurrent_publishers_preserve_one_forecast_and_every_successful_commit
                 [(a, "scores/a"), (b, "scores/b")],
             )
         )
+    tips.extend(forecast_tips)
     live.git(a, "fetch", "origin", "forecast-log-rehearsal")
     files = live.git(a, "ls-tree", "-r", "--name-only", "FETCH_HEAD").stdout.splitlines()
     assert files == ["forecasts/day.json", "scores/a", "scores/b", "seed"]
@@ -409,3 +428,128 @@ def test_live_features_equal_historical_features_for_ten_dates_at_every_station(
 
 def test_the_live_path_reproduces_both_frozen_models_for_ten_q4_dates(tmp_path):
     real_check(tmp_path, "predictions")
+
+
+def feature_sample():
+    from kwb.forecast.neural.features import FeatureRow
+    from kwb.ops.live_features import FEATURE_NAMES
+
+    return FeatureRow(
+        "KNYC",
+        DAY,
+        tuple((i + 1) / 100 for i in range(len(FEATURE_NAMES))),
+        (True,) * len(FEATURE_NAMES),
+        50.0,
+        51.0,
+    )
+
+
+def feature_reference(row):
+    return dict(values=list(row.values), eligible=list(row.eligible), anchor=row.anchor, reasons=[])
+
+
+@pytest.mark.parametrize("index", range(20))
+def test_the_portable_training_hash_detects_every_weather_feature_and_ignores_only_calendar_values(
+    index,
+):
+    from dataclasses import replace
+    from math import nextafter
+
+    from kwb.ops.live_features import FEATURE_NAMES, canonical_training_hash
+
+    row = feature_sample()
+    values = list(row.values)
+    values[index] = nextafter(values[index], float("inf"))
+    changed = replace(row, values=tuple(values))
+    equal = canonical_training_hash([row]) == canonical_training_hash([changed])
+    assert equal == (FEATURE_NAMES[index] in {"day_sin", "day_cos"})
+
+
+@pytest.mark.parametrize("field", ["label", "anchor", "eligible", "station", "day"])
+def test_the_portable_training_hash_detects_changed_labels_anchors_masks_stations_and_dates(field):
+    from dataclasses import replace
+
+    from kwb.ops.live_features import canonical_training_hash
+
+    row = feature_sample()
+    updates = dict(
+        label=52.0,
+        anchor=52.0,
+        eligible=(False,) + row.eligible[1:],
+        station="KAUS",
+        day=DAY + timedelta(days=1),
+    )
+    assert canonical_training_hash([row]) != canonical_training_hash(
+        [replace(row, **{field: updates[field]})]
+    )
+
+
+@pytest.mark.parametrize("index", range(20))
+def test_feature_comparison_rejects_one_ulp_changes_in_every_noncalendar_feature(index):
+    from math import nextafter
+
+    from kwb.ops.live_features import FEATURE_NAMES, feature_differences
+
+    row = feature_sample()
+    expected = feature_reference(row)
+    expected["values"][index] = nextafter(expected["values"][index], float("inf"))
+    differences = feature_differences(row, expected, platform="linux")
+    assert len(differences) == 1
+    assert differences[0]["allowed"] == (FEATURE_NAMES[index] in {"day_sin", "day_cos"})
+
+
+@pytest.mark.parametrize("platform", ["darwin", "linux"])
+def test_calendar_changes_of_one_trillionth_and_mask_changes_are_rejected(platform):
+    from kwb.ops.live_features import feature_differences
+
+    row = feature_sample()
+    expected = feature_reference(row)
+    expected["values"][14] += 1e-12
+    expected["eligible"][0] = False
+    differences = feature_differences(row, expected, platform=platform)
+    assert {r["feature"] for r in differences if not r["allowed"]} == {"day_sin", "masks"}
+
+
+def test_macos_calendar_features_are_compared_exactly():
+    from math import nextafter
+
+    from kwb.ops.live_features import feature_differences
+
+    row = feature_sample()
+    expected = feature_reference(row)
+    expected["values"][14] = nextafter(expected["values"][14], float("inf"))
+    assert not feature_differences(row, expected, platform="darwin")[0]["allowed"]
+
+
+def test_feature_comparison_rejects_changed_reasons_and_anchors():
+    from dataclasses import replace
+
+    from kwb.ops.live_features import feature_differences
+
+    row = feature_sample()
+    differences = feature_differences(
+        replace(row, anchor=51.0),
+        feature_reference(row),
+        platform="linux",
+        reasons=("missing source",),
+    )
+    assert {r["feature"] for r in differences if not r["allowed"]} == {"anchor", "reasons"}
+
+
+def test_committed_weight_hash_is_checked_against_rebuilt_training_rows(tmp_path, monkeypatch):
+    from dataclasses import replace
+
+    from kwb.ops.live_features import canonical_training_hash
+
+    row = feature_sample()
+    feature_source = SimpleNamespace(training_rows=lambda *a, **k: (row,))
+    monkeypatch.setattr(live, "feature_engine", lambda *args: feature_source)
+    path = tmp_path / "fits/2026-10-01.json"
+    path.parent.mkdir()
+    path.write_bytes(
+        live.encoded(dict(fits=[], training_rows_sha256=canonical_training_hash([row])))
+    )
+    live.models(None, tmp_path, DAY, {})
+    feature_source.training_rows = lambda *a, **k: (replace(row, label=90.0),)
+    with pytest.raises(ValueError, match="training rows differ"):
+        live.models(None, tmp_path, DAY, {})

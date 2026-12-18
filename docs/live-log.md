@@ -19,7 +19,9 @@ changes. New small `history/days/` files add selected inputs and CLI revisions.
 Accessors in store.py enforce cutoff filtering. Baseline 2 refits daily; the
 neural model reuses its quarter's weights. A new quarter runs the unchanged
 two-stage recipe and seeds at the first target-day cutoff, saving the weights
-and canonical training-row SHA-256. Q4 2026 starts from the original October fit.
+and a canonical training-row SHA-256 rebuilt from the history on each run. The
+hash includes a format version, station, date, label, anchor, every mask and all
+features except day_sin/day_cos, whose values are already determined by the date. Q4 2026 starts from the original October fit.
 
 `forecasts/D.json` contains the cutoff, actual run time, code and recipe hashes,
 station features, both distributions, source provenance and explicit failures.
@@ -101,8 +103,12 @@ The branch-only push trigger always selects replay mode. It writes only to the
 seeded `forecast-log-rehearsal` branch. Live refuses that branch; replay/dry-run
 refuse `forecast-log`. Every replay forecast, receipt and score is excluded from
 live inference. The runner rehearsal checks the same ten Q4 dates at seven
-stations, reports maximum numerical differences, retrains October's quarter and
+stations, reports every named feature difference and maximum forecast differences, retrains October's quarter and
 commits the replay weights and their forecast differences.
+
+Feature comparison is exact for all weather features, anchors, reasons and masks.
+Only day_sin/day_cos may differ off macOS, by at most 1e-15; macOS remains exact.
+This allowance never rounds or alters prediction inputs.
 
 ## Provider and GitHub references
 

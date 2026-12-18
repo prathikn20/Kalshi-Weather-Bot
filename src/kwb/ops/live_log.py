@@ -139,7 +139,7 @@ def feature_engine(store, horizon):
 
 
 def fit_hash(features, quarter, config):
-    from dataclasses import asdict
+    from kwb.ops.live_features import canonical_training_hash
 
     rows = features.training_rows(
         quarter,
@@ -147,8 +147,7 @@ def fit_hash(features, quarter, config):
         feature_set=config.feature_set,
         rolling_errors=config.rolling_errors,
     )
-    payload = [{**asdict(r), "day": str(r.day)} for r in rows]
-    return sha(encoded(payload))
+    return canonical_training_hash(rows)
 
 
 def models(store, log_root, day, additions):

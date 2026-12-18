@@ -125,6 +125,8 @@ One line per decision: date, decision, reason. Newest at the bottom. Append-only
 - 2026-12-17: New claims come from a live forecast log. Every date through 2026-12-14 has been used for testing, so both frozen models now publish daily forecasts before the outcome, with one preregistered comparison after 90 scored dates. A forecast committed after 04:30 UTC on the target date is recorded as missed and never backfilled.
 - 2026-12-17: The log runs on GitHub Actions and writes to a separate branch. The VM has too little memory for training, and a public commit history shows when each forecast was made. Scheduled runs can be late or dropped, so forecasts always use the 18:00 UTC cutoff and the job makes several attempts a day.
 
+- 2026-12-17: Live features must equal the stored ones exactly on every platform, except the sine and cosine of the day of year, which may differ by 1e-15 off macOS. The Mac and Linux math libraries round the last bit differently on some dates, which stopped the first runner rehearsal. Training-row hashes leave those two values out because the date already determines them.
+
 ## Open (answer during the spike)
 
 - Settlement value: how TWC's reported maximum relates to the NWS CLI value, and when KX* series switched: answered 2026-11-12 (refines 2026-11-07).
