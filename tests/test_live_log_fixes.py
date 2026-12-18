@@ -33,6 +33,7 @@ def child(tmp_path, scenario):
         text=True,
         env={
             **os.environ,
+            "GITHUB_STEP_SUMMARY": str(tmp_path / "summary.md"),
             "OMP_NUM_THREADS": "1",
             "OPENBLAS_NUM_THREADS": "1",
             "MKL_NUM_THREADS": "1",
