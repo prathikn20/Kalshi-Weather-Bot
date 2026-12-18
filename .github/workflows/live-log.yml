@@ -29,8 +29,6 @@ jobs:
       OPENBLAS_NUM_THREADS: '1'
       MKL_NUM_THREADS: '1'
       GH_TOKEN: ${{ github.token }}
-      LOG_ROOT: ${{ runner.temp }}/forecast-log-checkout
-      SCRATCH: ${{ runner.temp }}/live-inputs
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -49,6 +47,9 @@ jobs:
           uv run --no-project --python 3.12 python - <<'PY'
           import os
           # Import the lightweight mode gate after ordinary project install below.
+          with open(os.environ['GITHUB_ENV'], 'a') as env:
+              env.write(f"LOG_ROOT={os.environ['RUNNER_TEMP']}/forecast-log-checkout\n")
+              env.write(f"SCRATCH={os.environ['RUNNER_TEMP']}/live-inputs\n")
           event, ref = os.environ['EVENT'], os.environ['REF']
           dry = event == 'push' or os.environ['DRY_RUN'] == 'true'
           if event == 'push' and ref != 'refs/heads/phase3-live-log':
