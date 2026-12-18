@@ -1271,3 +1271,71 @@ class NBMTextReader:
 
     def get_nbs_forecasts(self, station: str, as_of: datetime):
         return self._get(self.nbs, station, as_of)
+
+
+class LiveHistoryStore:
+    """Load immutable seed/deltas here; existing readers enforce every as-of query."""
+
+    def __init__(self, root=None, *, batches=()):
+        from kwb.schemas import LiveHistoryBatch
+
+        self.root = Path(root) if root is not None else None
+        loaded = list(batches)
+        if self.root is not None:
+            paths = [self.root / "history/seed.json.gz"]
+            paths.extend(sorted((self.root / "history/days").glob("*.json.gz")))
+            for path in paths:
+                loaded.append(
+                    LiveHistoryBatch.model_validate_json(gzip.decompress(path.read_bytes()))
+                )
+        self.batches = tuple(loaded)
+        horizon = datetime.max.replace(tzinfo=UTC)
+        self.forecasts = ForecastReader(tuple(r for b in loaded for r in b.forecasts), horizon)
+        self.nbm = NBMTextReader(
+            tuple(r for b in loaded for r in b.nbp),
+            tuple(r for b in loaded for r in b.nbs),
+            horizon,
+        )
+        climate = {}
+        for batch in loaded:
+            for row in batch.climate:
+                identity = row.station, row.target_date, row.product_id
+                previous = climate.get(identity)
+                if previous is not None and (
+                    previous.high_f,
+                    previous.is_final,
+                    previous.available_at,
+                ) != (row.high_f, row.is_final, row.available_at):
+                    raise StoreError("CLI product identity changed without a new revision")
+                climate.setdefault(identity, row)
+        self.climate_rows = tuple(climate.values())
+        self.climate = ClimateReader(self.climate_rows, horizon)
+
+    def get_forecasts(self, station, as_of):
+        return self.forecasts.get_forecasts(station, as_of)
+
+    def get_nbp_forecasts(self, station, as_of):
+        return self.nbm.get_nbp_forecasts(station, as_of)
+
+    def get_nbs_forecasts(self, station, as_of):
+        return self.nbm.get_nbs_forecasts(station, as_of)
+
+    def get_climate_highs(self, station, as_of):
+        return self.climate.get_climate_highs(station, as_of)
+
+    def get_climate_issuances(self, station, as_of):
+        as_of = aware_utc(as_of)
+        return [r for r in self.climate_rows if r.station == station and r.available_at <= as_of]
+
+    def get_live_forecasts(self):
+        from kwb.schemas import LiveForecast
+
+        return [
+            LiveForecast.model_validate_json(p.read_bytes())
+            for p in sorted((self.root / "forecasts").glob("*.json"))
+        ]
+
+    def get_log_records(self, directory):
+        if directory not in {"receipts", "scores", "missing", "missed", "labels", "start"}:
+            raise ValueError("Unknown log record directory")
+        return [json.loads(p.read_bytes()) for p in sorted((self.root / directory).glob("*.json"))]

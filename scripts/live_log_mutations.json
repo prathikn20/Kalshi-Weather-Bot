@@ -1,0 +1,212 @@
+[
+  [
+    "cutoff",
+    "src/kwb/store.py",
+    "return self.forecasts.get_forecasts(station, as_of)",
+    "return self.forecasts.get_forecasts(station, self.forecasts.horizon)",
+    "test_a_late_run_uses_only_inputs_available_at_the_fixed_cutoff"
+  ],
+  [
+    "deadline",
+    "src/kwb/ops/live_log.py",
+    "pushed < deadline(day)",
+    "pushed <= deadline(day)",
+    "test_only_forecasts_published_before_the_deadline_count_as_live"
+  ],
+  [
+    "immutable",
+    "src/kwb/ops/live_log.py",
+    "if old.stdout != payload:\n                        raise ValueError(\"Immutable log file already exists: \" + name)\n                    continue",
+    "if old.stdout == payload:\n                        continue",
+    "test_publishing_and_scoring_never_change_or_delete_an_existing_forecast"
+  ],
+  [
+    "features",
+    "src/kwb/store.py",
+    "return self.nbm.get_nbp_forecasts(station, as_of)",
+    "return [r.model_copy(update={\"txnmn\": r.txnmn + 1}) for r in self.nbm.get_nbp_forecasts(station, as_of)]",
+    "test_live_features_equal_historical_features_for_ten_dates_at_every_station"
+  ],
+  [
+    "predictions",
+    "src/kwb/ops/live_log.py",
+    "return Baseline2(store, store, store, bconfig), neural, features",
+    "return Baseline2(store, store, store, Baseline2Config(\"raw\", (\"txnmn\",), None)), neural, features",
+    "test_the_live_path_reproduces_both_frozen_models_for_ten_q4_dates"
+  ],
+  [
+    "concurrency",
+    "src/kwb/ops/live_log.py",
+    "f\"{commit}:refs/heads/{branch}\"",
+    "f\"+{commit}:refs/heads/{branch}\"",
+    "test_concurrent_publishers_preserve_one_forecast_and_every_successful_commit"
+  ],
+  [
+    "station-isolation",
+    "src/kwb/ops/live_log.py",
+    "bdist = baseline.predict(station, day, cutoff).to_dict()\n        except NoPrediction as error:",
+    "bdist = baseline.predict(station, day, cutoff).to_dict()\n        except RuntimeError as error:",
+    "test_one_stations_missing_input_leaves_other_stations_forecastable_without_filling_it"
+  ],
+  [
+    "final-label",
+    "src/kwb/eval/live_log.py",
+    "r.label is not None and r.available_at <= min(now, stop)",
+    "r.available_at <= min(now, stop)",
+    "test_labels_enter_training_and_scoring_only_when_final_and_visible"
+  ],
+  [
+    "failure",
+    "src/kwb/ops/live_log.py",
+    "if before_push:\n                before_push()",
+    "if False:\n                before_push()",
+    "test_a_failure_before_publication_leaves_the_remote_branch_unchanged_and_exits_unsuccessfully"
+  ],
+  [
+    "replay",
+    "src/kwb/eval/live_log.py",
+    "if r[\"mode\"] == \"live\"",
+    "if r[\"mode\"] in {\"live\", \"replay\"}",
+    "test_replay_and_dry_run_outputs_can_never_enter_the_live_cohort"
+  ],
+  [
+    "ineligible-window",
+    "src/kwb/ops/live_log.py",
+    "if now.time() < day_time(4, 30):",
+    "if now.time() <= day_time(4, 30):",
+    "test_the_live_command_writes_nothing_when_no_target_date_is_eligible"
+  ],
+  [
+    "branch-isolation",
+    "src/kwb/ops/live_log.py",
+    "or branch != expected",
+    "or False",
+    "test_live_and_dry_run_commands_refuse_each_others_branches"
+  ],
+  [
+    "settlement-order",
+    "src/kwb/eval/live_log.py",
+    "break  # Never jump an unresolved earlier live date.",
+    "continue  # Fault: jump an unsettled earlier date.",
+    "test_the_first_ninety_qualifying_dates_wait_for_every_earlier_live_date_to_settle"
+  ],
+  [
+    "score-once",
+    "src/kwb/eval/live_log.py",
+    "key in scores\n",
+    "False\n",
+    "test_labels_enter_training_and_scoring_only_when_final_and_visible"
+  ],
+  [
+    "push-mode",
+    "src/kwb/ops/live_log.py",
+    "return \"dry-run\"\n",
+    "return \"live\"\n",
+    "test_branch_pushes_can_only_select_dry_run_even_when_live_is_requested"
+  ],
+  [
+    "calendar-bound",
+    "src/kwb/ops/live_features.py",
+    "1e-15 if name in CALENDAR",
+    "1e-10 if name in CALENDAR",
+    "test_calendar_changes_of_one_trillionth_and_mask_changes_are_rejected"
+  ],
+  [
+    "noncalendar-ulp",
+    "src/kwb/ops/live_features.py",
+    "if name in CALENDAR and platform != \"darwin\"",
+    "if platform != \"darwin\"",
+    "test_feature_comparison_rejects_one_ulp_changes_in_every_noncalendar_feature"
+  ],
+  [
+    "feature-mask",
+    "src/kwb/ops/live_features.py",
+    "(\"masks\", list(row.eligible), reference[\"eligible\"]),",
+    "(\"masks\", reference[\"eligible\"], reference[\"eligible\"]),",
+    "test_calendar_changes_of_one_trillionth_and_mask_changes_are_rejected"
+  ],
+  [
+    "hash-label",
+    "src/kwb/ops/live_features.py",
+    "label=row.label",
+    "label=None",
+    "test_the_portable_training_hash_detects_changed_labels_anchors_masks_stations_and_dates[label]"
+  ],
+  [
+    "hash-weather",
+    "src/kwb/ops/live_features.py",
+    "if name not in CALENDAR",
+    "if name not in CALENDAR and name != \"ndfd\"",
+    "test_the_portable_training_hash_detects_every_weather_feature_and_ignores_only_calendar_values[0]"
+  ],
+  [
+    "hash-mask",
+    "src/kwb/ops/live_features.py",
+    "masks=list(row.eligible)",
+    "masks=[]",
+    "test_the_portable_training_hash_detects_changed_labels_anchors_masks_stations_and_dates[eligible]"
+  ],
+  [
+    "hash-station",
+    "src/kwb/ops/live_features.py",
+    "station=row.station",
+    "station=\"KNYC\"",
+    "test_the_portable_training_hash_detects_changed_labels_anchors_masks_stations_and_dates[station]"
+  ],
+  [
+    "hash-day",
+    "src/kwb/ops/live_features.py",
+    "day=str(row.day)",
+    "day=\"2026-12-18\"",
+    "test_the_portable_training_hash_detects_changed_labels_anchors_masks_stations_and_dates[day]"
+  ],
+  [
+    "hash-anchor",
+    "src/kwb/ops/live_features.py",
+    "anchor=row.anchor",
+    "anchor=0",
+    "test_the_portable_training_hash_detects_changed_labels_anchors_masks_stations_and_dates[anchor]"
+  ],
+  [
+    "hash-calendar",
+    "src/kwb/ops/live_features.py",
+    "if name not in CALENDAR",
+    "if name != \"day_cos\"",
+    "test_the_portable_training_hash_detects_every_weather_feature_and_ignores_only_calendar_values[14]"
+  ],
+  [
+    "hash-rebuilt",
+    "src/kwb/ops/live_log.py",
+    "artifact[\"training_rows_sha256\"] != fit_hash(features, quarter, nconfig)",
+    "artifact[\"training_rows_sha256\"] != artifact[\"training_rows_sha256\"]",
+    "test_committed_weight_hash_is_checked_against_rebuilt_training_rows"
+  ],
+  [
+    "one-look",
+    "src/kwb/eval/live_log.py",
+    "with claim.open(\"xb\")",
+    "with claim.open(\"wb\")",
+    "test_the_verdict_refuses_early_workflow_and_second_looks"
+  ],
+  [
+    "seed-immutable",
+    "src/kwb/ops/live_log.py",
+    "with path.open(\"xb\")",
+    "with path.open(\"wb\")",
+    "test_the_seed_is_never_rewritten_when_new_daily_rows_are_added"
+  ],
+  [
+    "missing-permanent",
+    "src/kwb/eval/live_log.py",
+    "or key in missing",
+    "or False",
+    "test_a_label_missing_at_ten_days_is_permanently_missing"
+  ],
+  [
+    "mac-calendar",
+    "src/kwb/ops/live_features.py",
+    "and platform != \"darwin\"",
+    "and True",
+    "test_macos_calendar_features_are_compared_exactly"
+  ]
+]

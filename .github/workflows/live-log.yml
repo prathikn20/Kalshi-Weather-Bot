@@ -1,0 +1,115 @@
+name: Daily forecast log
+
+on:
+  schedule:
+    - cron: '23 18,20,23 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Publish replay only to the rehearsal branch
+        type: boolean
+        default: false
+  push:
+    branches: [phase3-live-log]
+
+permissions: {}
+concurrency:
+  group: forecast-log-publisher
+  cancel-in-progress: false
+
+jobs:
+  forecast:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: write
+    env:
+      UV_LOCKED: '1'
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          python-version: '3.12'
+          enable-cache: false
+      - name: Select isolated execution mode
+        id: mode
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          DRY_RUN: ${{ inputs.dry_run || false }}
+        run: |
+          uv run --no-project --python 3.12 python - <<'PY'
+          import os
+          # Import the lightweight mode gate after ordinary project install below.
+          with open(os.environ['GITHUB_ENV'], 'a') as env:
+              env.write(f"LOG_ROOT={os.environ['RUNNER_TEMP']}/forecast-log-checkout\n")
+              env.write(f"SCRATCH={os.environ['RUNNER_TEMP']}/live-inputs\n")
+          event, ref = os.environ['EVENT'], os.environ['REF']
+          dry = event == 'push' or os.environ['DRY_RUN'] == 'true'
+          if event == 'push' and ref != 'refs/heads/phase3-live-log':
+              raise SystemExit('Invalid push rehearsal ref')
+          if not dry and ref != 'refs/heads/main':
+              raise SystemExit('Live requires main')
+          mode = 'dry-run' if dry else 'live'
+          branch = 'forecast-log-rehearsal' if dry else 'forecast-log'
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
+              out.write(f'mode={mode}\nbranch={branch}\n')
+          PY
+      - name: Install pinned toolchain and CPU dependencies
+        run: |
+          bash scripts/setup_ndfd.sh
+          uv sync --locked --group ndfd --group neural
+      - name: Open output branch
+        env:
+          LOG_BRANCH: ${{ steps.mode.outputs.branch }}
+        run: |
+          git fetch origin "$LOG_BRANCH"
+          git worktree add --detach "$LOG_ROOT" FETCH_HEAD
+      - name: Rehearse Linux features frozen predictions and quarter training
+        if: steps.mode.outputs.mode == 'dry-run'
+        run: |
+          uv run --locked --group ndfd --group neural python scripts/live_log_checks.py features --log "$LOG_ROOT" --output "$RUNNER_TEMP/linux-features.json"
+          uv run --locked --group ndfd --group neural python scripts/live_log_checks.py retrain --log "$LOG_ROOT" --output "$RUNNER_TEMP/linux-rehearsal.json"
+          uv run --locked --group ndfd --group neural python - <<'PY'
+          import os
+          from pathlib import Path
+          from kwb.ops.live_log import publish
+          root = Path(os.environ['LOG_ROOT'])
+          result = Path(os.environ['RUNNER_TEMP']) / 'linux-rehearsal.json'
+          publish(root, 'forecast-log-rehearsal', {f"rehearsal/linux-{os.environ['GITHUB_RUN_ID']}.json": result.read_bytes()}, 'Record Linux replay and retraining weights')
+          PY
+      - name: Publish forecast then score visible labels
+        env:
+          MODE: ${{ steps.mode.outputs.mode }}
+          LOG_BRANCH: ${{ steps.mode.outputs.branch }}
+        run: |
+          uv run --locked --group ndfd --group neural python - <<'PY'
+          import os
+          from datetime import date
+          from pathlib import Path
+          from kwb.ops.live_log import run, workflow_mode
+          mode = workflow_mode(os.environ['GITHUB_EVENT_NAME'], os.environ['GITHUB_REF'], os.environ['MODE'] == 'dry-run')
+          run(Path(os.environ['LOG_ROOT']), os.environ['LOG_BRANCH'], os.environ['GITHUB_REPOSITORY'], mode,
+              replay_day=date(2026,12,14), scratch=Path(os.environ['SCRATCH']))
+          PY
+      - name: Exercise raw artifact retention during replay
+        if: steps.mode.outputs.mode == 'dry-run'
+        run: |
+          mkdir -p "$SCRATCH/raw/replay"
+          cp tests/fixtures/ndfd/2026-11-13/*.json.gz "$SCRATCH/raw/replay/"
+      - name: Retain unmodified raw responses for ninety days
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: raw-inputs-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/live-inputs/raw
+            ${{ runner.temp }}/live-inputs/cli/**/raw
+          retention-days: 90
+          if-no-files-found: ignore
