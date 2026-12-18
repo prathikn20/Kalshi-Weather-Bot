@@ -86,3 +86,28 @@ Independent one-thread seed workers return identical artifacts to serial trainin
 All task environments, caches, checkpoints and reports share the four-billion-byte
 new-disk budget and ten-billion-byte minimum free-space guard. Data and raw inputs
 are read-only; nothing is downloaded from weather or Kalshi providers or deleted.
+
+
+## Frozen experiment and reporting recovery
+
+The original one-time test froze 5,473 successful predictions, then crashed while
+assembling its report because CLI-label and paired-comparison ledgers shared the
+same keyword. No result had been produced or seen. The selected L-32-normal model
+and its forecasts, features, training, configuration and dependency bytes remain
+unchanged from pre-test commit `79aceda4a889b1fa50be0ed9b1a6c5b4a0c4b6c7`.
+
+Recovery is restricted to the original claim and the same checksummed prediction
+file. It refuses changed forecasts/config/dependencies or existing result files,
+creates its own exclusive claim, and uses the original claim time for all scoring
+reads. It cannot refit, predict or write predictions. Before recovery, the entire
+finalize path is rehearsed on seven-city Baseline 2 frozen predictions, including
+market comparisons, blending, JSON publication and checksum verification.
+
+The validation CRPS margin (1.3058 versus 1.3156) is the best of eight candidates,
+so it is likely optimistic. The ablations without rolling errors (1.2866) and
+without the station embedding (1.3030) scored better than the selected model on
+validation. They are leads for later work on unseen dates, not results from this
+frozen test or grounds to switch the selected model. Every comparison with the
+market is exploratory.
+
+The recovery result will be recorded after the guarded finalization completes.

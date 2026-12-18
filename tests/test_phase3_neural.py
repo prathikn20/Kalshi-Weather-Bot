@@ -203,6 +203,11 @@ def test_every_successful_prediction_is_frozen_before_the_first_test_scoring_lab
         def __init__(self, *args):
             pass
 
+        def get_frozen_predictions(self, station, as_of):
+            from kwb.store import Store
+
+            return Store(output).get_frozen_predictions(station, as_of)
+
         def get_climate_highs(self, *args):
             document = json.loads((output / "predictions.json").read_bytes())
             assert len(document["predictions"]) == len(days) * len(STATIONS)
