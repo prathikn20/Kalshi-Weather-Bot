@@ -95,6 +95,12 @@ def test_a_changed_value_under_an_existing_product_id_never_changes_a_stored_lab
     now = datetime(2027, 1, 5, 18, 23, tzinfo=UTC)
     assert store.get_climate_highs("KNYC", now) == [first]
     assert store.get_climate_issuances("KNYC", now) == [first]
+    # Disk history also precedes newly supplied batches when both are provided.
+    seed = tmp_path / "history/seed.json.gz"
+    seed.parent.mkdir()
+    seed.write_bytes(gzip.compress(encoded(LiveHistoryBatch(climate=(first,))), mtime=0))
+    combined = LiveHistoryStore(tmp_path, batches=(LiveHistoryBatch(climate=(changed,)),))
+    assert combined.get_climate_highs("KNYC", now) == [first]
     log = Log(
         [forecast(first.target_date, stations=1)],
         dict(receipts=[dict(day=str(first.target_date), status="replay")]),

@@ -1280,7 +1280,7 @@ class LiveHistoryStore:
         from kwb.schemas import LiveHistoryBatch
 
         self.root = Path(root) if root is not None else None
-        loaded = list(batches)
+        loaded = []
         if self.root is not None:
             paths = [self.root / "history/seed.json.gz"]
             paths.extend(sorted((self.root / "history/days").glob("*.json.gz")))
@@ -1288,6 +1288,7 @@ class LiveHistoryStore:
                 loaded.append(
                     LiveHistoryBatch.model_validate_json(gzip.decompress(path.read_bytes()))
                 )
+        loaded.extend(batches)
         self.batches = tuple(loaded)
         horizon = datetime.max.replace(tzinfo=UTC)
         self.forecasts = ForecastReader(tuple(r for b in loaded for r in b.forecasts), horizon)
