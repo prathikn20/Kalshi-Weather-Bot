@@ -123,3 +123,19 @@ This allowance never rounds or alters prediction inputs.
 - [Manual dispatch registration](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)
 - [Enabling disabled workflows](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/disable-and-enable-workflows)
 - [Artifact upload and retention](https://github.com/actions/upload-artifact)
+
+## Rehearsal measurements
+
+The runner checked all 70 station-days and rebuilt 15,001 quarterly training
+rows across 2,150 dates. Mac and Linux produced the same canonical training hash.
+Only 14 named feature differences occurred in the ten-date panel, all calendar
+values within 1.11e-16. The full calendar diagnostic found 57 differing month-days.
+Largest frozen-forecast differences on Linux were 2.53e-10 F in center, 5.65e-10 F
+in spread and 5.53e-11 in CDF, below the preregistered platform limits.
+
+The successful cold runner rehearsal, including retraining, replay publication,
+server-time confirmation and scoring, took 5m55s. A real acquisition/preparation
+pilot took 74.2s for the four-date startup gap and prepared 85,420 bytes. A
+one-target-day increment from those retained real inputs, plus the actual
+seven-station replay scores, label files and receipt, measured **53,002 bytes**.
+Quarterly weights and initial seeding are outside the normal-day size target.
