@@ -141,7 +141,7 @@ def check(log, reference_path, output, *, features_only=False, retrain=False):
     if failures or not hash_matches:
         output.write_bytes(encoded(result))
         raise ValueError(
-            f"Unapproved feature differences: {len(failures)}; training hash matches: {hash_matches}"
+            f"Feature differences: {len(failures)}; training hash matches: {hash_matches}"
         )
     if retrain:
         from kwb.forecast.neural.config import NeuralConfig
