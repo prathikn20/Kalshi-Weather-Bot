@@ -74,6 +74,7 @@ jobs:
       - name: Rehearse Linux features frozen predictions and quarter training
         if: steps.mode.outputs.mode == 'dry-run'
         run: |
+          uv run --locked --group ndfd --group neural python scripts/live_log_checks.py features --log "$LOG_ROOT" --output "$RUNNER_TEMP/linux-features.json"
           uv run --locked --group ndfd --group neural python scripts/live_log_checks.py retrain --log "$LOG_ROOT" --output "$RUNNER_TEMP/linux-rehearsal.json"
           uv run --locked --group ndfd --group neural python - <<'PY'
           import os
