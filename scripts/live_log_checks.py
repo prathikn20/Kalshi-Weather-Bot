@@ -100,7 +100,7 @@ def check(log, reference_path, output, *, features_only=False, retrain=False):
     quarter = date(2026, 10, 1)
     rebuilt_hash = fit_hash(features, quarter, cfg)
     expected_hash = decoded((log / "fits/2026-10-01.json").read_bytes())["training_rows_sha256"]
-    assert rebuilt_hash == expected_hash, (rebuilt_hash, expected_hash)
+    hash_matches = rebuilt_hash == expected_hash
     calendar_reference = decoded(
         Path("tests/fixtures/live_log/calendar-reference.json").read_bytes()
     )
@@ -123,6 +123,8 @@ def check(log, reference_path, output, *, features_only=False, retrain=False):
                 assert item["size"] <= (0.0 if sys.platform == "darwin" else 1e-15), item
     result = dict(
         training_rows_sha256=rebuilt_hash,
+        expected_training_rows_sha256=expected_hash,
+        training_hash_matches=hash_matches,
         calendar_dates=len(calendar),
         calendar_differences=calendar_differences,
         differing_month_days=len({r["date"][5:] for r in calendar_differences}),
@@ -136,9 +138,11 @@ def check(log, reference_path, output, *, features_only=False, retrain=False):
     for difference in differences:
         print(json.dumps(difference), flush=True)
     failures = [r for r in differences if not r["allowed"]]
-    if failures:
+    if failures or not hash_matches:
         output.write_bytes(encoded(result))
-        raise ValueError("Unapproved feature differences: " + str(len(failures)))
+        raise ValueError(
+            f"Unapproved feature differences: {len(failures)}; training hash matches: {hash_matches}"
+        )
     if retrain:
         from kwb.forecast.neural.config import NeuralConfig
         from kwb.forecast.neural.model import NeuralForecaster
