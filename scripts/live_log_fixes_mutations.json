@@ -1,0 +1,51 @@
+[
+  [
+    "new-year",
+    "src/kwb/collectors/live_inputs.py",
+    "warnings.append(\n                    dict(",
+    "raise StoreError(\"fault: reject allowed empty year\")\n                warnings.append(\n                    dict(",
+    "test_a_january_first_run_with_seven_empty_responses_publishes_january_second_forecasts"
+  ],
+  [
+    "other-empty",
+    "src/kwb/collectors/live_inputs.py",
+    "if year != now.year or now.month != 1 or not 1 <= now.day <= 5:",
+    "if False:",
+    "test_an_empty_response_outside_the_current_year_on_january_first_through_fifth_raises"
+  ],
+  [
+    "committed-hash",
+    "src/kwb/ops/live_log.py",
+    "additions.update(warning_files([warning], log_root))",
+    "raise ValueError(\"fault: reject committed hash mismatch\")",
+    "test_a_hash_mismatch_on_committed_weights_publishes_the_same_forecast_and_a_warning"
+  ],
+  [
+    "first-cli-value",
+    "src/kwb/store.py",
+    "climate.setdefault(identity, row)",
+    "climate[identity] = row",
+    "test_a_changed_value_under_an_existing_product_id_never_changes_a_stored_label_or_score"
+  ],
+  [
+    "summary",
+    "src/kwb/ops/live_warnings.py",
+    "if summary:",
+    "if False:",
+    "test_every_warning_is_printed_in_the_workflow_summary_without_failing_the_run"
+  ],
+  [
+    "creation-hash",
+    "src/kwb/ops/live_training.py",
+    "if quarter in self.hashes and self.hashes[quarter] != digest:",
+    "if False:",
+    "test_a_hash_mismatch_while_weights_are_created_still_raises"
+  ],
+  [
+    "row-detail",
+    "src/kwb/ops/live_training.py",
+    "rows=changed_rows(snapshot[\"rows\"], current)",
+    "rows=[]",
+    "test_a_hash_mismatch_on_committed_weights_publishes_the_same_forecast_and_a_warning"
+  ]
+]

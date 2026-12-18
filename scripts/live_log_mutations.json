@@ -177,8 +177,8 @@
   [
     "hash-rebuilt",
     "src/kwb/ops/live_log.py",
-    "artifact[\"training_rows_sha256\"] != fit_hash(features, quarter, nconfig)",
-    "artifact[\"training_rows_sha256\"] != artifact[\"training_rows_sha256\"]",
+    "if artifact[\"training_rows_sha256\"] != digest:",
+    "if False:",
     "test_committed_weight_hash_is_checked_against_rebuilt_training_rows"
   ],
   [

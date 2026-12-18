@@ -19,10 +19,13 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--case")
     parser.add_argument("--from-case")
+    parser.add_argument("--mutations", type=Path)
+    parser.add_argument("--test-file", default="tests/test_live_log.py")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     active = args.from_case is None
-    for name, filename, old, new, test in CASES:
+    cases = json.loads(args.mutations.read_text()) if args.mutations else CASES
+    for name, filename, old, new, test in cases:
         active = active or name == args.from_case
         if not active:
             continue
@@ -41,7 +44,7 @@ def main():
                 'if receipts[day]["status"] != "live":',
                 'if receipts[day]["status"] not in {"live", "replay"}:',
             )
-        command = [sys.executable, "-m", "pytest", "tests/test_live_log.py::" + test, "-q"]
+        command = [sys.executable, "-m", "pytest", args.test_file + "::" + test, "-q"]
         env = {
             **os.environ,
             "PYTHONDONTWRITEBYTECODE": "1",

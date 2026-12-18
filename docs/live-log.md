@@ -139,3 +139,22 @@ pilot took 74.2s for the four-date startup gap and prepared 85,420 bytes. A
 one-target-day increment from those retained real inputs, plus the actual
 seven-station replay scores, label files and receipt, measured **53,002 bytes**.
 Quarterly weights and initial seeding are outside the normal-day size target.
+
+## Reliability warnings
+
+The live path accepts a current-year empty IEM archive only on January 1–5 and
+records `no reports yet`. Empty older-year archives and other empty dates raise;
+the generic parser and store keep their original strict behavior.
+
+Committed quarterly weights remain in use if a rebuilt training hash changes.
+A new `warnings/` file records both hashes and every changed canonical row. The
+Q4 legacy reference comes from the Git tree that first committed its weights;
+new quarterly fits also retain a canonical row snapshot as a separate immutable
+file. Changes during creation of a new fit still raise before publication.
+
+If an existing CLI product ID is served with a different value, the first stored
+value remains authoritative for training and scoring. A warning retains both
+observations; existing scores and log files are never rewritten. These warnings
+also appear in the workflow job summary via `GITHUB_STEP_SUMMARY`, without another
+token permission or secret. Source errors for the target date keep the existing
+failure and missing-input behavior.

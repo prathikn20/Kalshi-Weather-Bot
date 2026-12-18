@@ -1297,6 +1297,7 @@ class LiveHistoryStore:
             horizon,
         )
         climate = {}
+        self.warnings = []
         for batch in loaded:
             for row in batch.climate:
                 identity = row.station, row.target_date, row.product_id
@@ -1306,7 +1307,16 @@ class LiveHistoryStore:
                     previous.is_final,
                     previous.available_at,
                 ) != (row.high_f, row.is_final, row.available_at):
-                    raise StoreError("CLI product identity changed without a new revision")
+                    self.warnings.append(
+                        dict(
+                            kind="cli_product_changed",
+                            station=row.station,
+                            day=str(row.target_date),
+                            product_id=row.product_id,
+                            first=previous.model_dump(mode="json"),
+                            observed=row.model_dump(mode="json"),
+                        )
+                    )
                 climate.setdefault(identity, row)
         self.climate_rows = tuple(climate.values())
         self.climate = ClimateReader(self.climate_rows, horizon)
@@ -1336,6 +1346,68 @@ class LiveHistoryStore:
         ]
 
     def get_log_records(self, directory):
-        if directory not in {"receipts", "scores", "missing", "missed", "labels", "start"}:
+        if directory not in {
+            "receipts",
+            "scores",
+            "missing",
+            "missed",
+            "labels",
+            "start",
+            "warnings",
+        }:
             raise ValueError("Unknown log record directory")
         return [json.loads(p.read_bytes()) for p in sorted((self.root / directory).glob("*.json"))]
+
+    def get_fit_training_reference(self, quarter):
+        """Return the canonical snapshot, or the history at a legacy fit's first commit."""
+        import subprocess
+
+        snapshot = self.root / "fits" / f"{quarter}-rows.json.gz"
+        if snapshot.exists():
+            payload = gzip.decompress(snapshot.read_bytes())
+            strict_json(payload)
+            return json.loads(payload), None
+        # Existing Q4 weights predate snapshots. Read their introducing tree, never
+        # today's mutable view; forecast-log's immutable seed is present in that tree.
+        commits = subprocess.check_output(
+            [
+                "git",
+                "-C",
+                str(self.root),
+                "log",
+                "--diff-filter=A",
+                "--format=%H",
+                "--",
+                f"fits/{quarter}.json",
+            ],
+            text=True,
+        ).splitlines()
+        if not commits:
+            raise StoreError("Missing committed fit history")
+        commit = commits[-1]
+        names = subprocess.check_output(
+            [
+                "git",
+                "-C",
+                str(self.root),
+                "ls-tree",
+                "-r",
+                "--name-only",
+                commit,
+                "--",
+                "history/seed.json.gz",
+                "history/days",
+            ],
+            text=True,
+        ).splitlines()
+        from kwb.schemas import LiveHistoryBatch
+
+        batches = []
+        for name in sorted(names, key=lambda name: (name != "history/seed.json.gz", name)):
+            if not name.endswith(".json.gz"):
+                raise StoreError("Unexpected history file in fit tree")
+            payload = subprocess.check_output(
+                ["git", "-C", str(self.root), "show", f"{commit}:{name}"]
+            )
+            batches.append(LiveHistoryBatch.model_validate_json(gzip.decompress(payload)))
+        return None, LiveHistoryStore(batches=batches)

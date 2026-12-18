@@ -160,21 +160,44 @@ def models(store, log_root, day, additions):
     features = feature_engine(store, decision_time(day))
     quarter = quarter_start(day)
 
+    from kwb.ops.live_training import AuditedFeatures, committed_fit_warning
+    from kwb.ops.live_warnings import warning_files
+
+    path = log_root / "fits" / f"{quarter}.json"
+    if not path.exists():
+        features = AuditedFeatures(features)
+
     def fitted(q, fits, ledger):
+        digest = fit_hash(features, q, nconfig)
+        if digest != features.hashes[q]:
+            raise ValueError("Training hash changed while weights were being created")
         additions[f"fits/{q}.json"] = encoded(
             dict(
                 fits=fits,
                 training_ledger=ledger,
-                training_rows_sha256=fit_hash(features, q, nconfig),
+                training_rows_sha256=digest,
             )
+        )
+        additions[f"fits/{q}-rows.json.gz"] = gzip.compress(
+            encoded(features.documents[q]),
+            mtime=0,
         )
 
     neural = NeuralForecaster(features, nconfig, on_fit=fitted)
-    path = log_root / "fits" / f"{quarter}.json"
     if path.exists():
         artifact = decoded(path.read_bytes())
-        if artifact["training_rows_sha256"] != fit_hash(features, quarter, nconfig):
-            raise ValueError("Quarter training rows differ from committed weights")
+        digest = fit_hash(features, quarter, nconfig)
+        if artifact["training_rows_sha256"] != digest:
+            warning = committed_fit_warning(
+                LiveHistoryStore(log_root),
+                quarter,
+                nconfig,
+                features,
+                artifact["training_rows_sha256"],
+                digest,
+                day,
+            )
+            additions.update(warning_files([warning], log_root))
         neural.fits[quarter] = [(fit, load_network(fit, nconfig)) for fit in artifact["fits"]]
     return Baseline2(store, store, store, bconfig), neural, features
 
@@ -462,6 +485,10 @@ def run(root, branch, repo, mode, *, now=None, replay_day=None, scratch=None):
             git(Path.cwd(), "rev-parse", "HEAD").stdout.strip(),
             replay=mode != "live",
         )
+        from kwb.ops.live_warnings import warning_files
+
+        additions.update(warning_files(store.warnings, root))
+        additions.update(warning_files(evidence.get("cli", {}).get("warnings", []), root))
         additions[f"history/days/{day}.json.gz"] = gzip.compress(encoded(batch), mtime=0)
         additions[f"inputs/{day}.json.gz"] = gzip.compress(encoded(evidence), mtime=0)
 
@@ -503,6 +530,10 @@ def run(root, branch, repo, mode, *, now=None, replay_day=None, scratch=None):
         labels, provenance = LiveHistoryBatch(), {"mode": "replay", "labels": "immutable seed"}
     current = LiveHistoryStore(batches=(*old.batches, labels))
     additions = prepare_scores(old, current, now)
+    from kwb.ops.live_warnings import warning_files
+
+    additions.update(warning_files(current.warnings, root))
+    additions.update(warning_files(provenance.get("warnings", []), root))
     identities = {(r.station, r.target_date, r.product_id) for r in old.climate_rows}
     new_labels = tuple(
         r for r in labels.climate if (r.station, r.target_date, r.product_id) not in identities
