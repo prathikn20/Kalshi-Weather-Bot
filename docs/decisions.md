@@ -119,6 +119,8 @@ One line per decision: date, decision, reason. Newest at the bottom. Append-only
 - 2026-12-17: The neural post-processor goes ahead as forecasting work, judged on CRPS against Baseline 2, with no trading claim. This narrows the 2026-12-16 rule that inputs change before model complexity: that rule still governs any return to trading. It is one model pooled over seven cities with a station embedding, because a single city has too few days to train on.
 - 2026-12-17: PyTorch on CPU, not MPS or MLX. The network is small, CPU runs are reproducible from fixed seeds, and CI can run the same code. It lives in an optional dependency group so the collectors on the VM never install it.
 
+- 2026-12-17: The neural model's one test scoring crashed while assembling its report, after all predictions were frozen and before any result was shown. It was finalized once from the same checksummed predictions, with forecast code and config unchanged from the pre-test commit, after a full rehearsal on Baseline 2's frozen predictions reproduced the published results. Lesson: rehearse the whole reporting path on known predictions before a one-time test.
+
 ## Open (answer during the spike)
 
 - Settlement value: how TWC's reported maximum relates to the NWS CLI value, and when KX* series switched: answered 2026-11-12 (refines 2026-11-07).

@@ -110,4 +110,21 @@ validation. They are leads for later work on unseen dates, not results from this
 frozen test or grounds to switch the selected model. Every comparison with the
 market is exploratory.
 
-The recovery result will be recorded after the guarded finalization completes.
+The guarded recovery completed once on code commit
+`3af78af13981a724af27b59500dca1dae2911067`, after green CI and the complete successful
+Baseline 2 rehearsal. The 5,473 predictions retain SHA-256
+`a67cfaa0ce8a12defc6590eb079874ffb18d78eb53b196b424a57e489ca51c7a`.
+All scoring reads used the original claim time, 2026-12-17T22:49:30.450634+00:00.
+
+On 5,452 common station-days across 782 dates, date-balanced test CRPS was
+**1.298673255** for neural and **1.341102083** for Baseline 2. Neural minus Baseline 2
+was **-0.042428829 F**, with a 95% circular seven-date bootstrap interval of
+**[-0.059189989, -0.026643973]** (10,000 resamples, seed 20261217): neural beats
+Baseline 2 under the preregistered primary rule.
+
+Exploratory seven-city blending chose neural weight 0.49 and uniform-control weight
+0. On 347 evaluation dates, blend minus market Brier was +0.002334610, with 95%
+interval [+0.001092098, +0.003534666]: blending made prices worse. This is forecasting
+skill against Baseline 2, with no trading claim. Full per-station intervals, Holm
+adjustments, reliability, seasonal spread, quarterly errors and the NBM 5.0 split
+are in `state/phase3-neural/report.md`.
