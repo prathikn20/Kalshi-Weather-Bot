@@ -28,7 +28,7 @@ FEATURE_NAMES = (
 CALENDAR = frozenset(("day_sin", "day_cos"))
 
 
-def canonical_training_hash(rows):
+def canonical_training_rows(rows):
     canonical = []
     for row in sorted(rows, key=lambda r: (r.day, r.station)):
         if len(row.values) != len(FEATURE_NAMES) or len(row.eligible) != len(FEATURE_NAMES):
@@ -47,8 +47,12 @@ def canonical_training_hash(rows):
                 },
             )
         )
+    return canonical
+
+
+def canonical_training_hash(rows):
     payload = json.dumps(
-        dict(format_version=1, rows=canonical),
+        dict(format_version=1, rows=canonical_training_rows(rows)),
         sort_keys=True,
         separators=(",", ":"),
         allow_nan=False,

@@ -127,6 +127,8 @@ One line per decision: date, decision, reason. Newest at the bottom. Append-only
 
 - 2026-12-17: Live features must equal the stored ones exactly on every platform, except the sine and cosine of the day of year, which may differ by 1e-15 off macOS. The Mac and Linux math libraries round the last bit differently on some dates, which stopped the first runner rehearsal. Training-row hashes leave those two values out because the date already determines them.
 
+- 2026-12-18: The live job records harmless data surprises and keeps forecasting: an empty archive in the first days of January, a late change to an old training row after a quarter's weights are committed, and a changed value under an existing report ID. Stopping on them would lose live dates that can never be recovered. Errors in the inputs for the date being forecast still fail or are ledgered as before.
+
 ## Open (answer during the spike)
 
 - Settlement value: how TWC's reported maximum relates to the NWS CLI value, and when KX* series switched: answered 2026-11-12 (refines 2026-11-07).

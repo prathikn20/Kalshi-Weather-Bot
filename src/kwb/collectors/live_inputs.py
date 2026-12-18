@@ -11,7 +11,7 @@ import json
 from datetime import date, timedelta
 from pathlib import Path
 
-from kwb.collectors.climate import ClimateCollector
+from kwb.collectors.climate import URL, ClimateCollector
 from kwb.collectors.nbm_text import NBMTextCollector
 from kwb.collectors.ndfd_cache import NDFDCache
 from kwb.forecast.baselines import decision_time
@@ -22,22 +22,52 @@ from kwb.parse.climate import parse as parse_climate
 from kwb.parse.nbm_text import CardNotIsolated, MissingInput, isolate_card, parse_card
 from kwb.parse.ndfd import NoQualifyingIssuance, select_forecast
 from kwb.parse.ndfd_decode import decode_grib
-from kwb.schemas import LiveHistoryBatch
+from kwb.schemas import LiveHistoryBatch, utc_timestamp
 from kwb.stations import get_station
-from kwb.store import Store
+from kwb.store import LiveHistoryStore, Store, StoreError, aware_utc, read_envelopes, strict_json
 
 
 def collect_labels(now, scratch):
     # A fresh directory on every invocation forces a current annual response.
+    now = aware_utc(now)
     scratch = Path(scratch) / "cli" / now.strftime("%Y%m%dT%H%M%S%fZ")
-    rows, evidence = [], []
+    rows, evidence, warnings = [], [], []
     for station in STATIONS:
         raw = scratch / station / "raw"
         collector = ClimateCollector(raw)
         collector.budget = LiveDiskBudget(scratch)
         paths = collector.collect(station, sorted({now.year, (now - timedelta(days=12)).year}))
         store = Store(scratch / station / "parsed")
-        parse_climate(paths, store, station=station)
+        for path in paths:
+            envelopes, _ = read_envelopes([path], source="iem_cli")
+            if len(envelopes) != 1:
+                raise StoreError("Expected one CLI envelope")
+            env = envelopes[0].envelope
+            payload = strict_json(env.body)
+            year = env.request_params.get("year")
+            if isinstance(payload, dict) and payload.get("results") == []:
+                if (
+                    env.http_status != 200
+                    or env.request_url != URL
+                    or type(year) is not int
+                    or env.request_params != {"station": station, "year": year}
+                    or set(payload) - {"results", "generated_at"}
+                ):
+                    raise StoreError("Invalid empty CLI response boundary")
+                if "generated_at" in payload:
+                    utc_timestamp(payload["generated_at"])
+                if year != now.year or now.month != 1 or not 1 <= now.day <= 5:
+                    raise StoreError("Unexpected empty CLI archive")
+                warnings.append(
+                    dict(
+                        kind="no reports yet",
+                        station=station,
+                        year=year,
+                        observed_at=now.isoformat(),
+                    )
+                )
+                continue
+            parse_climate([path], store, station=station)
         rows.extend(store.get_climate_issuances(station, now))
         evidence.extend(
             dict(
@@ -47,7 +77,10 @@ def collect_labels(now, scratch):
             )
             for p in paths
         )
-    return LiveHistoryBatch(climate=tuple(rows)), dict(responses=evidence)
+    from kwb.ops.live_warnings import warning_files
+
+    warning_files(warnings)
+    return LiveHistoryBatch(climate=tuple(rows)), dict(responses=evidence, warnings=warnings)
 
 
 def archive_cache_response(scratch, path, body, headers, received):
@@ -208,6 +241,9 @@ def collect(day, now, old, scratch):
             return [r for r in labels.climate if r.station == station and r.available_at <= as_of]
 
     batch = select_batch(Combined(), days, now)
+    # Inspect repeated product identities before removing previously stored rows.
+    current = LiveHistoryStore(batches=(*old.batches, labels))
+    cli_evidence["warnings"].extend(current.warnings)
     # Annual histories already in the seed must not be appended again.
     identities = {(r.station, r.target_date, r.product_id) for r in old.climate_rows}
     batch = batch.model_copy(

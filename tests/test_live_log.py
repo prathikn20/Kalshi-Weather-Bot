@@ -550,6 +550,24 @@ def test_committed_weight_hash_is_checked_against_rebuilt_training_rows(tmp_path
         live.encoded(dict(fits=[], training_rows_sha256=canonical_training_hash([row])))
     )
     live.models(None, tmp_path, DAY, {})
+    from kwb.ops.live_features import canonical_training_rows
+
+    live.write_new(
+        tmp_path,
+        {
+            "history/seed.json.gz": gzip.compress(live.encoded(LiveHistoryBatch()), mtime=0),
+            "fits/2026-10-01-rows.json.gz": gzip.compress(
+                live.encoded(dict(format_version=1, rows=canonical_training_rows([row]))), mtime=0
+            ),
+        },
+    )
     feature_source.training_rows = lambda *a, **k: (replace(row, label=90.0),)
-    with pytest.raises(ValueError, match="training rows differ"):
-        live.models(None, tmp_path, DAY, {})
+    additions = {}
+    live.models(None, tmp_path, DAY, additions)
+    warnings = [
+        json.loads(payload) for name, payload in additions.items() if name.startswith("warnings/")
+    ]
+    assert len(warnings) == 1
+    assert warnings[0]["stored_hash"] == canonical_training_hash([row])
+    assert warnings[0]["rebuilt_hash"] == canonical_training_hash([replace(row, label=90.0)])
+    assert len(warnings[0]["rows"]) == 1
