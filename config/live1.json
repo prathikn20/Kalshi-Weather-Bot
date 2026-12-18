@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "stations": [
+    "KNYC",
+    "KAUS",
+    "KMDW",
+    "KDEN",
+    "KLAX",
+    "KMIA",
+    "KPHL"
+  ],
+  "cutoff": "18:00 UTC D-1",
+  "deadline": "04:30 UTC D",
+  "live_start": "first target date with a confirmed on-time forecast after merge",
+  "minimum_stations": 4,
+  "qualifying_dates": 90,
+  "label_policy": "first final CLI label visible under existing rules; later revisions are additive and never rescore",
+  "missing_label_days": 10,
+  "missing_label_deadline": "00:00 UTC on target date + 10 days",
+  "date_settlement": "every forecast station is scored or permanently missing",
+  "cohort": "first 90 qualifying dates in target-date order, only after every earlier live date is settled",
+  "verdict": "local command only, exclusive one-look claim; never in workflow",
+  "bootstrap": {
+    "block_dates": 7,
+    "resamples": 10000,
+    "seed": 20261218,
+    "confidence": 0.95,
+    "kind": "circular"
+  },
+  "verdict_rule": "upper bound < 0: neural beats Baseline 2; lower bound > 0: Baseline 2 wins; otherwise not distinguishable",
+  "before_90": "not a result",
+  "recipes": "frozen until the one look",
+  "recipe_hashes": {
+    "config/baseline2.json": "d660373bd6459d2b4e8057728c2b602f7ffb88d09c6ebbd9586780d16c8681c4",
+    "config/neural1.json": "b267fc5bb79913d364ac4e6a3a464607f8fb78c08edb2327b1c262f1a18035a7"
+  }
+}
