@@ -1,6 +1,6 @@
 # Kalshi Weather Bot
 
-Calibrated probabilistic forecaster for Kalshi daily-high temperature markets, plus a decision layer that trades when the model's fair value beats the market price after fees. Primary metric is calibration versus market-implied probabilities (CRPS, Brier, reliability). P&L is the last test.
+Calibrated probabilistic forecaster for Kalshi daily-high temperature markets in seven cities. The planned decision layer, which would trade when the model's fair value beats the market price after fees, is on hold because the model hasn't shown an edge over market prices. Primary metric is calibration versus market-implied probabilities (CRPS, Brier, reliability). P&L is the last test.
 
 ## Running on the VM
 
@@ -19,7 +19,8 @@ Use Python 3.12 and uv from the repository root:
 
 ```sh
 uv sync
-uv run --group neural pytest -q
+bash scripts/setup_ndfd.sh
+uv run --group ndfd --group neural pytest -q
 uv run ruff check .
 uv run ruff format --check .
 ```
