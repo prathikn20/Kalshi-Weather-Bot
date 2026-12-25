@@ -41,3 +41,33 @@ old. Cards tried and not yet visible stay in the raw archive too.
 uv run python -m kwb.collectors.nbh_text --raw-root raw/nbm_nbh --end 2026-12-24
 uv run python -m kwb.parse.nbh_text raw/nbm_nbh --store data/nbm_nbh --report state/phase3-sameday/nbh.json
 ```
+
+## Forecast and selection
+
+`kwb.forecast.sameday` predicts the final high as the larger of two things: the highest
+METAR so far, and a Gaussian around the highest NBH temperature in the hours left. Hours
+between the last visible METAR and the decision count as hours left. A feed counts as stale
+when its newest report is over 90 minutes old, or its newest hourly forecast over 4 hours old,
+and a stale or missing feed gives no prediction.
+
+Decisions are at 09:00, 12:00 and 15:00 local standard time all year. Candidates were fitted
+on 2020-10-01 to 2023-10-23 and compared on 2023-10-24 to 2024-10-23, seven cities, 7,479 decisions:
+
+| Candidate | Error spread | Extra | Mean CRPS (°F) |
+|---|---|---|---|
+| C1 | one per station | none | 0.9606 |
+| C2 | a + b × mean NBH spread | none | 0.9439 |
+| C3 | per station and decision hour | none | 0.9604 |
+| C4 | as C2 | bias by month | 0.9290 |
+| **C5** | as C2 | bump added to the high so far | **0.9283** |
+
+C5 won by a margin too small to mean much over C4. `config/sameday1.json` holds it refitted
+on every date before 2024-10-24, once for each assumed METAR delay (30, 60 and 90 minutes).
+For a longer delay, the METAR feed is read with an earlier clock, and staleness is measured
+from that clock. Routine METARs come at about :51 to :53, so 30 and 60 minutes see the same
+routine reports at a decision on the hour. 90 minutes is the check that removes one.
+
+```sh
+uv run python -m kwb.eval.sameday_selection --observations data/iem_asos --nbh data/nbm_nbh \
+  --climate data/iem_cli --config config/sameday1.json --report state/phase3-sameday/selection.json
+```
