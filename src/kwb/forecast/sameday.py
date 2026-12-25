@@ -249,10 +249,11 @@ class SamedayForecaster:
         self.observations, self.nbh, self.parameters = observations, nbh, parameters
         self.fitted_as_of, self.delay = aware_utc(fitted_as_of), delay
 
-    def predict(self, station: str, target_date: date, as_of: datetime) -> SamedayHigh:
+    def read(self, station: str, target_date: date, as_of: datetime) -> Features:
+        """The inputs `predict` uses, for reports that need the high so far."""
         if aware_utc(as_of) < self.fitted_as_of:
             raise ValueError("Parameters were fitted with labels newer than this decision")
-        row = features(
+        return features(
             self.observations[station],
             self.nbh[station],
             station,
@@ -260,4 +261,6 @@ class SamedayForecaster:
             as_of,
             delay=self.delay,
         )
-        return self.parameters[station].distribution(row)
+
+    def predict(self, station: str, target_date: date, as_of: datetime) -> SamedayHigh:
+        return self.parameters[station].distribution(self.read(station, target_date, as_of))

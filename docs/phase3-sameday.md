@@ -84,3 +84,20 @@ routine reports at a decision on the hour. 90 minutes is the check that removes 
 uv run python -m kwb.eval.sameday_selection --observations data/iem_asos --nbh data/nbm_nbh \
   --climate data/iem_cli --config config/sameday1.json --report state/phase3-sameday/selection.json
 ```
+
+## The one scoring
+
+`kwb.eval.sameday_blend` fits one blend weight against the price on 2024-10-24 to 2025-12-31 and
+judges it once on 2026-01-01 to 2026-12-24, with dates weighted equally and at least three cities
+per date. A control blends the price with equal bracket probabilities, so sharpening or
+flattening the price alone cannot pass.
+
+The test passes only if, at the 12:00 decision, the blend beats both the price and the control
+with 95% intervals below zero, at all three METAR delays. Days whose climate high fell below
+the observed floor are the model's worst days, so leaving them out favors the model. They are
+left out of the main result and counted, and the pass must also hold with them scored. The 09:00
+and 15:00 decisions are secondary, Holm-adjusted, and cannot create a pass.
+
+`rehearsal` runs the identical path on 2024-08-24 to 2024-10-23. Those dates helped fit the
+model, so its result checks the code and is not evidence. `test` refuses a dirty checkout and
+refuses to run twice into the same output directory.
