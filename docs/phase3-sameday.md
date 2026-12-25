@@ -23,3 +23,21 @@ and UTC year per request. `kwb.parse.asos` publishes them for `get_observations`
 uv run python -m kwb.collectors.asos --raw-root raw/iem_asos
 uv run python -m kwb.parse.asos raw/iem_asos --store data/iem_asos --report state/phase3-sameday/asos.json
 ```
+
+## Forecast for the remaining hours
+
+`kwb.collectors.nbh_text` archives station cards from NBM hourly text (NBH): temperature
+and its printed spread for each of the 25 hours after a cycle. For every decision time it
+keeps the newest card that was already visible, trying cycles two, three and four hours
+old. Cards tried and not yet visible stay in the raw archive too.
+
+- A card is visible five minutes after S3's LastModified, the same rule as NBS and NBP.
+- Raw files are one gzipped JSON-lines file per target date, `raw/nbm_nbh/YYYY-MM-DD.jsonl.gz`,
+  holding each byte-range response unmodified. One file per response would mean about 50,000 files.
+- `NBHForecast` is a separate model, not a subclass of `NBMTextForecast`. That class requires a
+  daily-high period, and an hourly card has none.
+
+```sh
+uv run python -m kwb.collectors.nbh_text --raw-root raw/nbm_nbh --end 2026-12-24
+uv run python -m kwb.parse.nbh_text raw/nbm_nbh --store data/nbm_nbh --report state/phase3-sameday/nbh.json
+```
