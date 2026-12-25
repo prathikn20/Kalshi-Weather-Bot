@@ -35,6 +35,7 @@ from kwb.schemas import (
     Envelope,
     MarketCandle,
     MarketSnapshot,
+    NBHForecast,
     NWSForecast,
     Observation,
     OrderBookHeader,
@@ -1067,6 +1068,99 @@ class Store:
         as_of = aware_utc(as_of)
         return ObservationReader(station, tuple(self.get_observations(station, as_of)), as_of)
 
+    def _nbh_manifest(self) -> dict:
+        path = self.root / "nbh-manifest.json"
+        manifest = strict_json(path.read_bytes()) if path.exists() else {"version": 1, "shards": {}}
+        if set(manifest) != {"version", "shards"} or manifest["version"] != 1:
+            raise StoreError("Invalid NBH manifest")
+        return manifest
+
+    def publish_nbh(self, rows: list[NBHForecast]) -> bool:
+        """Publish cards in one immutable shard; a cycle and station are stored once."""
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+
+        rows = sorted(
+            (NBHForecast.model_validate(r.model_dump()) for r in rows),
+            key=lambda r: (r.station, r.cycle_at),
+        )
+        identities = [f"{r.station}/{r.cycle_at.isoformat()}" for r in rows]
+        if not rows or len(set(identities)) != len(rows):
+            raise StoreError("Expected nonempty NBH rows with one card per station and cycle")
+        payload = json.dumps([r.model_dump(mode="json") for r in rows], sort_keys=True).encode()
+        digest = hashlib.sha256(payload).hexdigest()
+        self.root.mkdir(parents=True, exist_ok=True)
+        with (self.root / ".nbh.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            manifest = self._nbh_manifest()
+            if digest in manifest["shards"]:
+                return False
+            stored = {i for shard in manifest["shards"].values() for i in shard["identities"]}
+            if stored & set(identities):
+                raise StoreError("Conflicting NBH card for a stored station and cycle")
+            fields = []
+            for name in NBHForecast.model_fields:
+                dtype = pa.string()
+                if name.endswith("_at") or name == "last_modified":
+                    dtype = pa.timestamp("us", tz="UTC")
+                elif name.endswith("_f"):
+                    dtype = pa.list_(pa.int64())
+                fields.append(pa.field(name, dtype, nullable=False))
+            table = pa.Table.from_pylist([r.model_dump() for r in rows], schema=pa.schema(fields))
+            shard = self.root / "nbh" / (digest + ".parquet")
+            shard.parent.mkdir(exist_ok=True)
+            temp = shard.with_suffix(".tmp")
+            try:
+                pq.write_table(table, temp, compression="zstd")
+                if pq.read_table(temp).to_pylist() != table.to_pylist():
+                    raise StoreError("NBH Parquet verification failed")
+                with temp.open("rb") as stream:
+                    os.fsync(stream.fileno())
+                os.replace(temp, shard)
+            finally:
+                temp.unlink(missing_ok=True)
+            manifest["shards"][digest] = {
+                "file": str(shard.relative_to(self.root)),
+                "sha256": file_checksums(shard)[2],
+                "identities": identities,
+            }
+            atomic_json(self.root / "nbh-manifest.json", manifest)
+        return True
+
+    def get_nbh(self, station: str, as_of: datetime) -> list[NBHForecast]:
+        """Return visible hourly cards in cycle order."""
+        as_of = aware_utc(as_of)
+        files = []
+        for entry in self._nbh_manifest()["shards"].values():
+            relative = Path(entry["file"])
+            if relative.is_absolute() or ".." in relative.parts:
+                raise StoreError("Unsafe NBH shard path")
+            if file_checksums(self.root / relative)[2] != entry["sha256"]:
+                raise StoreError("NBH shard integrity mismatch")
+            files.append(str(self.root / relative))
+        if not files:
+            return []
+        rows = self._query(
+            "SELECT * FROM read_parquet(?, hive_partitioning=false) "
+            "WHERE station = ? AND available_at <= ? ORDER BY cycle_at",
+            [files, station, as_of],
+        )
+        return [
+            NBHForecast.model_validate(
+                {
+                    **r,
+                    "temperature_f": tuple(r["temperature_f"]),
+                    "spread_f": tuple(r["spread_f"]),
+                }
+            )
+            for r in rows
+        ]
+
+    def nbh_reader(self, station: str, as_of: datetime):
+        """Pin visible cards once; every read reapplies its own cutoff."""
+        as_of = aware_utc(as_of)
+        return NBHReader(station, tuple(self.get_nbh(station, as_of)), as_of)
+
     def get_observed_target_dates(self, series: str, as_of: datetime) -> list:
         """Inventory quoted dates without exposing future observations."""
         as_of = aware_utc(as_of)
@@ -1360,6 +1454,24 @@ class ObservationReader:
         if station != self.station or as_of > self.horizon:
             raise StoreError("Query is outside the pinned observations")
         return list(self.rows[: bisect_right(self.times, as_of)])
+
+
+class NBHReader:
+    """Pinned visible hourly cards for one station."""
+
+    def __init__(self, station, rows, horizon):
+        self.station, self.rows, self.horizon = station, rows, horizon
+        self.cycles = [r.cycle_at for r in rows]
+
+    def latest_nbh(self, station: str, as_of: datetime) -> NBHForecast | None:
+        """Newest visible cycle. Late uploads make upload order differ from cycle order."""
+        as_of = aware_utc(as_of)
+        if station != self.station or as_of > self.horizon:
+            raise StoreError("Query is outside the pinned NBH cards")
+        for index in range(bisect_right(self.cycles, as_of) - 1, -1, -1):
+            if self.rows[index].available_at <= as_of:
+                return self.rows[index]
+        return None
 
 
 class ClimateReader:

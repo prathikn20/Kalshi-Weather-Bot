@@ -494,6 +494,55 @@ class Observation(Boundary):
         return self
 
 
+class NBHForecast(Boundary):
+    """NBM hourly temperatures and their printed spread for the 25 hours after a cycle.
+
+    This is not an NBMTextForecast: an hourly card has no daily-high column, so the
+    high period that class requires would be invented.
+    """
+
+    station: Literal["KAUS", "KMDW", "KDEN", "KLAX", "KMIA", "KNYC", "KPHL"]
+    key: Nonempty
+    cycle_at: UTCTimestamp
+    etag: Nonempty
+    last_modified: UTCTimestamp
+    available_at: UTCTimestamp
+    availability_basis: Literal["s3_last_modified_plus_5m"]
+    temperature_f: Annotated[tuple[int, ...], Field(min_length=25, max_length=25)]
+    spread_f: Annotated[
+        tuple[Annotated[int, Field(ge=0)], ...], Field(min_length=25, max_length=25)
+    ]
+    requested_at: UTCTimestamp
+    received_at: UTCTimestamp
+    source_id: Nonempty
+    card_sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+
+    @model_validator(mode="after")
+    def identity_and_availability_are_consistent(self):
+        if self.key != nbh_key(self.cycle_at):
+            raise ValueError("NBH object key disagrees with its cycle")
+        if self.available_at != self.last_modified + timedelta(minutes=5):
+            raise ValueError("NBH availability must equal S3 LastModified plus five minutes")
+        if self.last_modified <= self.cycle_at:
+            raise ValueError("NBH object predates its own cycle")
+        return self
+
+    def hours(self) -> tuple[tuple[datetime, int, int], ...]:
+        """(valid time, temperature, spread) for each hour after the cycle."""
+        return tuple(
+            (self.cycle_at + timedelta(hours=lead), t, s)
+            for lead, (t, s) in enumerate(
+                zip(self.temperature_f, self.spread_f, strict=True), start=1
+            )
+        )
+
+
+def nbh_key(cycle: datetime) -> str:
+    if cycle.minute or cycle.second or cycle.microsecond:
+        raise ValueError("NBH cycles start on the hour")
+    return cycle.strftime("blend.%Y%m%d/%H/text/blend_nbhtx.t%Hz")
+
+
 class Bracket(Boundary):
     """Inclusive integer bounds, with None representing an unbounded tail."""
 
