@@ -129,6 +129,8 @@ One line per decision: date, decision, reason. Newest at the bottom. Append-only
 
 - 2026-12-18: The live job records harmless data surprises and keeps forecasting: an empty archive in the first days of January, a late change to an old training row after a quarter's weights are committed, and a changed value under an existing report ID. Stopping on them would lose live dates that can never be recovered. Errors in the inputs for the date being forecast still fail or are ledgered as before.
 
+- 2026-12-24: The IEM climate collector retries dropped connections, 408, 429 and 5xx up to three attempts, 5 s then 10 s apart. Single-attempt requests failed two of the first live-log runs. If all three fail, the run fails; it never forecasts with stale labels, because recent highs feed both models.
+
 ## Open (answer during the spike)
 
 - Settlement value: how TWC's reported maximum relates to the NWS CLI value, and when KX* series switched: answered 2026-11-12 (refines 2026-11-07).
