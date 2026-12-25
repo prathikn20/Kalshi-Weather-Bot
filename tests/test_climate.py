@@ -7,8 +7,10 @@ import os
 import subprocess
 import sys
 from datetime import UTC, date, datetime, timedelta
+from http.client import IncompleteRead
 from io import BytesIO
 from pathlib import Path
+from urllib.error import HTTPError, URLError
 
 import pytest
 
@@ -93,6 +95,109 @@ def test_unmodified_responses_are_archived_before_parsing_and_reruns_preserve_id
     assert before == {
         str(p.relative_to(store.root)): p.read_bytes() for p in store.root.rglob("*") if p.is_file()
     }
+
+
+class ScriptedIEM:
+    """Play one outcome per request on a simulated clock; count requests and sleeps."""
+
+    def __init__(self, *outcomes):
+        self.outcomes = list(outcomes)
+        self.requests, self.sleeps, self.clock = 0, [], NOW
+
+    def now(self):
+        self.clock += timedelta(milliseconds=1)
+        return self.clock
+
+    def sleep(self, seconds):
+        self.sleeps.append(seconds)
+        self.clock += timedelta(seconds=seconds)
+
+    def open_url(self, request, timeout):
+        self.requests += 1
+        outcome = self.outcomes.pop(0)
+        if outcome == "handshake timeout":
+            raise URLError(TimeoutError("_ssl.c:994: The handshake operation timed out"))
+        if outcome == "truncated body":
+            return TruncatedResponse()
+        if isinstance(outcome, int):
+            raise HTTPError(request.full_url, outcome, "error", {}, BytesIO(b"provider error"))
+        response = BytesIO(outcome)
+        response.status = 200
+        return response
+
+    def collector(self, root):
+        return ClimateCollector(root, open_url=self.open_url, now=self.now, sleep=self.sleep)
+
+
+class TruncatedResponse(BytesIO):
+    status = 200
+
+    def read(self, *args):
+        raise IncompleteRead(b"partial")
+
+
+def archived(root):
+    return [json.loads(gzip.decompress(p.read_bytes())) for p in sorted(root.glob("*/*.json.gz"))]
+
+
+@pytest.mark.parametrize("failure", ["handshake timeout", "truncated body"])
+def test_a_dropped_connection_is_retried_and_only_the_complete_response_is_archived(
+    tmp_path, failure
+):
+    body = fixture(2022)["body"].encode()
+    iem = ScriptedIEM(failure, body)
+    paths = iem.collector(tmp_path / "raw").collect("KNYC", [2022])
+    assert iem.requests == 2
+    saved = archived(tmp_path / "raw")
+    assert [(e["http_status"], e["body"].encode()) for e in saved] == [(200, body)]
+    # The receipt is when the complete body arrived, after the failed attempt and wait.
+    assert datetime.fromisoformat(saved[0]["received_at"]) > NOW + timedelta(seconds=5)
+    store = Store(tmp_path / "store")
+    parse(paths, store)
+    assert len(store.get_climate_highs("KNYC", NOW)) == 1
+
+
+@pytest.mark.parametrize("status", [408, 429, 500, 503])
+def test_a_temporary_http_error_is_archived_and_retried_but_never_returned_for_parsing(
+    tmp_path, status
+):
+    body = fixture(2022)["body"].encode()
+    iem = ScriptedIEM(status, body)
+    paths = iem.collector(tmp_path / "raw").collect("KNYC", [2022])
+    assert [e["http_status"] for e in archived(tmp_path / "raw")] == [status, 200]
+    assert [json.loads(gzip.decompress(p.read_bytes()))["http_status"] for p in paths] == [200]
+
+
+@pytest.mark.parametrize(("outcome", "error"), [("handshake timeout", URLError), (503, ValueError)])
+def test_a_persistent_failure_raises_after_three_attempts_with_growing_waits(
+    tmp_path, outcome, error
+):
+    iem = ScriptedIEM(*[outcome] * 5)
+    with pytest.raises(error):
+        iem.collector(tmp_path / "raw").collect("KNYC", [2022])
+    assert iem.requests == 3
+    assert [s for s in iem.sleeps if s > 1] == [5, 10]
+
+
+def test_a_permanent_http_error_is_archived_and_raises_without_a_retry(tmp_path):
+    iem = ScriptedIEM(404, fixture(2022)["body"].encode())
+    with pytest.raises(ValueError, match="HTTP 404"):
+        iem.collector(tmp_path / "raw").collect("KNYC", [2022])
+    assert iem.requests == 1
+    assert [e["http_status"] for e in archived(tmp_path / "raw")] == [404]
+
+
+def test_a_failure_to_archive_a_response_raises_without_a_retry(tmp_path, monkeypatch):
+    body = fixture(2022)["body"].encode()
+    iem = ScriptedIEM(body, body)
+
+    def full_disk(*args):
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr("kwb.collectors.climate.os.link", full_disk)
+    with pytest.raises(OSError, match="No space left"):
+        iem.collector(tmp_path / "raw").collect("KNYC", [2022])
+    assert iem.requests == 1
 
 
 def test_climate_highs_become_visible_exactly_twenty_four_hours_after_product_issue(tmp_path):
