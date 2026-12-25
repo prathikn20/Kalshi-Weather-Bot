@@ -466,6 +466,33 @@ def validate_climate_revision_types(rows: list[ClimateHigh]) -> None:
             types[key] = kind
 
 
+class Observation(Boundary):
+    """One METAR with inferred availability; no source records when it arrived.
+
+    A corrected (COR) report keeps the original valid time in the IEM archive, and
+    the report it replaced is gone. When the correction itself became public is
+    unknown, so point-in-time accessors never return it.
+    """
+
+    station: Literal["KAUS", "KMDW", "KDEN", "KLAX", "KMIA", "KNYC", "KPHL"]
+    valid_at: UTCTimestamp
+    available_at: UTCTimestamp
+    availability_basis: Literal["metar_valid_plus_30m"]
+    is_correction: bool
+    temperature_tenths_c: Annotated[int, Field(ge=-600, le=600)] | None
+    metar: Nonempty
+    requested_at: UTCTimestamp
+    received_at: UTCTimestamp
+    source_id: Nonempty
+    source_sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+
+    @model_validator(mode="after")
+    def availability_is_the_valid_time_plus_thirty_minutes(self):
+        if self.available_at != self.valid_at + timedelta(minutes=30):
+            raise ValueError("METAR availability must equal valid time plus 30 minutes")
+        return self
+
+
 class Bracket(Boundary):
     """Inclusive integer bounds, with None representing an unbounded tail."""
 

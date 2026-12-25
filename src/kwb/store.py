@@ -17,6 +17,7 @@ import os
 import re
 import tarfile
 import uuid
+from bisect import bisect_right
 from collections import defaultdict
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
@@ -35,6 +36,7 @@ from kwb.schemas import (
     MarketCandle,
     MarketSnapshot,
     NWSForecast,
+    Observation,
     OrderBookHeader,
     OrderBookLevel,
     OrderBookSnapshot,
@@ -260,7 +262,14 @@ def read_envelopes(
     paths: Iterable[Path], *, source: str = "kalshi"
 ) -> tuple[list[RawEnvelope], int]:
     """Read one hour, deduplicating decompressed envelope identities, not bodies."""
-    if source not in {"kalshi", "kalshi_settlements", "ndfd", "iem_cli", "kalshi_candles"}:
+    if source not in {
+        "kalshi",
+        "kalshi_settlements",
+        "ndfd",
+        "iem_cli",
+        "iem_asos",
+        "kalshi_candles",
+    }:
         raise StoreError(f"Unexpected raw source {source!r}")
     seen = {}
     duplicates = 0
@@ -957,6 +966,107 @@ class Store:
         rows = tuple(r for r in self.get_climate_issuances(station, as_of))
         return ClimateReader(rows, as_of)
 
+    def _observation_manifest(self) -> dict:
+        path = self.root / "observation-manifest.json"
+        manifest = (
+            strict_json(path.read_bytes()) if path.exists() else {"version": 1, "sources": {}}
+        )
+        if set(manifest) != {"version", "sources"} or manifest["version"] != 1:
+            raise StoreError("Invalid observation manifest")
+        return manifest
+
+    def _observation_rows(self, station: str, as_of: datetime) -> list[Observation]:
+        """All visible reports, corrections included; one row per valid time."""
+        files = []
+        for entry in self._observation_manifest()["sources"].values():
+            relative = Path(entry["file"])
+            if relative.is_absolute() or ".." in relative.parts:
+                raise StoreError("Unsafe observation shard path")
+            if entry["station"] != station:
+                continue
+            if file_checksums(self.root / relative)[2] != entry["sha256"]:
+                raise StoreError("Observation shard integrity mismatch")
+            files.append(str(self.root / relative))
+        if not files:
+            return []
+        rows = self._query(
+            "SELECT * FROM read_parquet(?, hive_partitioning=false) "
+            "WHERE station = ? AND available_at <= ? "
+            "QUALIFY row_number() OVER (PARTITION BY valid_at ORDER BY source_id) = 1 "
+            "ORDER BY valid_at",
+            [files, station, as_of],
+        )
+        return [Observation.model_validate(r) for r in rows]
+
+    def publish_observations(self, rows: list[Observation]) -> bool:
+        """Publish one response's reports; overlapping reports must agree exactly."""
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+
+        rows = sorted(
+            (Observation.model_validate(r.model_dump()) for r in rows), key=lambda r: r.valid_at
+        )
+        if not rows or len({(r.source_id, r.station) for r in rows}) != 1:
+            raise StoreError("Expected one nonempty single-station observation source")
+        if len({r.valid_at for r in rows}) != len(rows):
+            raise StoreError("Duplicate observation time")
+        station, source_id = rows[0].station, rows[0].source_id
+        payload = json.dumps([r.model_dump(mode="json") for r in rows], sort_keys=True).encode()
+        digest = hashlib.sha256(payload).hexdigest()
+        self.root.mkdir(parents=True, exist_ok=True)
+        with (self.root / ".observations.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            manifest = self._observation_manifest()
+            if source_id in manifest["sources"]:
+                if manifest["sources"][source_id]["row_sha256"] != digest:
+                    raise StoreError("Conflicting observation source")
+                return False
+            horizon = datetime.max.replace(tzinfo=UTC)
+            stored = {r.valid_at: r.metar for r in self._observation_rows(station, horizon)}
+            if any(stored.get(r.valid_at, r.metar) != r.metar for r in rows):
+                raise StoreError("Overlapping observation responses disagree")
+            fields = []
+            for name in Observation.model_fields:
+                dtype = pa.string()
+                if name.endswith("_at"):
+                    dtype = pa.timestamp("us", tz="UTC")
+                elif name == "temperature_tenths_c":
+                    dtype = pa.int64()
+                elif name == "is_correction":
+                    dtype = pa.bool_()
+                fields.append(pa.field(name, dtype, nullable=name == "temperature_tenths_c"))
+            table = pa.Table.from_pylist([r.model_dump() for r in rows], schema=pa.schema(fields))
+            shard = self.root / "observations" / (digest + ".parquet")
+            shard.parent.mkdir(exist_ok=True)
+            temp = shard.with_suffix(".tmp")
+            try:
+                pq.write_table(table, temp, compression="zstd")
+                if not pq.read_table(temp).equals(table):
+                    raise StoreError("Observation Parquet verification failed")
+                with temp.open("rb") as stream:
+                    os.fsync(stream.fileno())
+                os.replace(temp, shard)
+            finally:
+                temp.unlink(missing_ok=True)
+            manifest["sources"][source_id] = {
+                "file": str(shard.relative_to(self.root)),
+                "sha256": file_checksums(shard)[2],
+                "row_sha256": digest,
+                "station": station,
+            }
+            atomic_json(self.root / "observation-manifest.json", manifest)
+        return True
+
+    def get_observations(self, station: str, as_of: datetime) -> list[Observation]:
+        """Return visible original reports. Corrections have no known arrival time."""
+        rows = self._observation_rows(station, aware_utc(as_of))
+        return [r for r in rows if not r.is_correction]
+
+    def observation_reader(self, station: str, as_of: datetime):
+        """Pin visible reports once; every read reapplies its own cutoff."""
+        as_of = aware_utc(as_of)
+        return ObservationReader(station, tuple(self.get_observations(station, as_of)), as_of)
+
     def get_observed_target_dates(self, series: str, as_of: datetime) -> list:
         """Inventory quoted dates without exposing future observations."""
         as_of = aware_utc(as_of)
@@ -1236,6 +1346,20 @@ class ForecastReader:
         if as_of > self.horizon:
             raise StoreError("Query exceeds pinned forecast horizon")
         return [r for r in self._rows if r.station == station and r.available_at <= as_of]
+
+
+class ObservationReader:
+    """Pinned visible reports for one station; bisection replaces repeated queries."""
+
+    def __init__(self, station, rows, horizon):
+        self.station, self.rows, self.horizon = station, rows, horizon
+        self.times = [r.available_at for r in rows]
+
+    def get_observations(self, station: str, as_of: datetime) -> list[Observation]:
+        as_of = aware_utc(as_of)
+        if station != self.station or as_of > self.horizon:
+            raise StoreError("Query is outside the pinned observations")
+        return list(self.rows[: bisect_right(self.times, as_of)])
 
 
 class ClimateReader:
