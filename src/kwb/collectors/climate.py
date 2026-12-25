@@ -2,15 +2,18 @@
 
 Provider: https://mesonet.agron.iastate.edu/json/cli.py?help
 No numeric public quota is documented; requests are conservatively spaced 1 s.
+Network failures, HTTP 408/429 and 5xx get up to three attempts, 5 s then 10 s apart.
 """
 
 import argparse
 import fcntl
 import gzip
 import json
+import logging
 import os
 import time
 from datetime import UTC, datetime
+from http.client import HTTPException
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import urlencode
@@ -20,7 +23,10 @@ from kwb.collectors.raw import body_fields
 from kwb.ops.download_budget import TaskDiskBudget
 from kwb.store import atomic_json, read_envelopes
 
+LOGGER = logging.getLogger(__name__)
 URL = "https://mesonet.agron.iastate.edu/json/cli.py"
+MAX_ATTEMPTS = 3
+RETRY_BACKOFF = 5.0  # Seconds; doubles after each failed attempt.
 
 
 class ClimateCollector:
@@ -50,53 +56,85 @@ class ClimateCollector:
             if (station, year) in completed:
                 paths.append(completed[station, year])
                 continue
-            clock = self.raw_root / ".last_request.json"
-            if clock.exists():
-                last = datetime.fromisoformat(json.loads(clock.read_text())["requested_at"])
-                self.sleep(max(0, 1 - (self.now() - last).total_seconds()))
-            if self.budget:
-                self.budget.check(8_000_000)
-            params = {"station": station, "year": year}
-            requested = self.now()
-            atomic_json(clock, {"requested_at": requested.isoformat()})
-            request = Request(
-                URL + "?" + urlencode(params),
-                headers={
-                    "User-Agent": "Kalshi-Weather-Bot (github.com/prathikn20/Kalshi-Weather-Bot)"
-                },
-            )
-            try:
-                response = self.open_url(request, timeout=60)
-            except HTTPError as error:
-                response = error
-            with response:
-                body, status = response.read(), response.status
-            received = self.now()
-            envelope = {
-                "request_url": URL,
-                "request_params": params,
-                "http_status": status,
-                "requested_at": requested.isoformat(),
-                "received_at": received.isoformat(),
-                **body_fields(body),
-            }
-            directory = self.raw_root / received.date().isoformat()
-            directory.mkdir(parents=True, exist_ok=True)
-            path = directory / (received.strftime("%Y-%m-%dT%H%M%S.%fZ") + ".json.gz")
-            payload = gzip.compress(json.dumps(envelope).encode())
-            if self.budget:
-                self.budget.check(2 * len(payload))
-            temporary = path.with_suffix(".partial")
-            with temporary.open("xb") as stream:
-                stream.write(payload)
-                stream.flush()
-                os.fsync(stream.fileno())
-            os.link(temporary, path)
-            temporary.unlink()
-            paths.append(path)
-            if status != 200:
-                raise ValueError(f"{path}: HTTP {status}")
+            paths.append(self._fetch(station, year))
         return paths
+
+    def _fetch(self, station, year):
+        """Return the archived 200 response, retrying only failures that may pass."""
+        for attempt in range(MAX_ATTEMPTS):
+            last_attempt = attempt + 1 == MAX_ATTEMPTS
+            requested = self._reserve_request()
+            try:
+                received, status, body = self._request(station, year)
+            except (OSError, HTTPException) as error:
+                if last_attempt:
+                    raise
+                failure = f"{type(error).__name__}: {error}"
+            else:
+                # Outside the network handler: an archive failure must never be retried.
+                path = self._archive(station, year, requested, received, status, body)
+                if status == 200:
+                    return path
+                failure = f"{path}: HTTP {status}"
+                if last_attempt or not (status in (408, 429) or 500 <= status < 600):
+                    raise ValueError(failure)
+            LOGGER.warning(
+                "Request failed station=%s year=%s attempt=%d: %s",
+                station,
+                year,
+                attempt + 1,
+                failure,
+            )
+            self.sleep(RETRY_BACKOFF * 2**attempt)
+        raise AssertionError("Unreachable retry state")
+
+    def _reserve_request(self):
+        clock = self.raw_root / ".last_request.json"
+        if clock.exists():
+            last = datetime.fromisoformat(json.loads(clock.read_text())["requested_at"])
+            self.sleep(max(0, 1 - (self.now() - last).total_seconds()))
+        if self.budget:
+            self.budget.check(8_000_000)
+        requested = self.now()
+        atomic_json(clock, {"requested_at": requested.isoformat()})
+        return requested
+
+    def _request(self, station, year):
+        request = Request(
+            URL + "?" + urlencode({"station": station, "year": year}),
+            headers={"User-Agent": "Kalshi-Weather-Bot (github.com/prathikn20/Kalshi-Weather-Bot)"},
+        )
+        try:
+            response = self.open_url(request, timeout=60)
+        except HTTPError as error:
+            response = error
+        with response:
+            body, status = response.read(), response.status
+        return self.now(), status, body
+
+    def _archive(self, station, year, requested, received, status, body):
+        envelope = {
+            "request_url": URL,
+            "request_params": {"station": station, "year": year},
+            "http_status": status,
+            "requested_at": requested.isoformat(),
+            "received_at": received.isoformat(),
+            **body_fields(body),
+        }
+        directory = self.raw_root / received.date().isoformat()
+        directory.mkdir(parents=True, exist_ok=True)
+        path = directory / (received.strftime("%Y-%m-%dT%H%M%S.%fZ") + ".json.gz")
+        payload = gzip.compress(json.dumps(envelope).encode())
+        if self.budget:
+            self.budget.check(2 * len(payload))
+        temporary = path.with_suffix(".partial")
+        with temporary.open("xb") as stream:
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.link(temporary, path)
+        temporary.unlink()
+        return path
 
 
 def main():
