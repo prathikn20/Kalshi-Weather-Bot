@@ -7,7 +7,13 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from test_sameday_model import HORIZON, PARAMETERS, cards, hourly
+from test_sameday_model import (
+    HORIZON,
+    PARAMETERS,
+    cards,
+    hourly,
+    sameday_test_process,  # noqa: F401  Applies to every test here as well.
+)
 
 from kwb.eval import blend, sameday_blend
 from kwb.eval.market_comparison import ComparisonStop
