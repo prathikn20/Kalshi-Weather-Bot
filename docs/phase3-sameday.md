@@ -41,3 +41,16 @@ old. Cards tried and not yet visible stay in the raw archive too.
 uv run python -m kwb.collectors.nbh_text --raw-root raw/nbm_nbh --end 2026-12-24
 uv run python -m kwb.parse.nbh_text raw/nbm_nbh --store data/nbm_nbh --report state/phase3-sameday/nbh.json
 ```
+
+## Same-day prices
+
+`kwb.ops.sameday_candles` writes one request plan per city from archived settled markets.
+Each request runs from a market's opening to 15:00 local standard time on its own day, the last
+decision, so no later price is ever downloaded. The plan covers 2024-08-24 to 2026-12-24.
+The two months before 2024-10-24 are only for rehearsing the report.
+
+The requests run in GitHub Actions in a **private** repo, `kwb-sameday-data`, from
+`deploy/sameday-data.yml`. Kalshi's Developer Agreement (section 3.1) forbids sharing its data,
+so the workflow refuses to run in a public repo. A 50-request pilot comes first. Then the cities
+run one at a time at one request per second, and any response other than 200 stops the run.
+The last job attaches one archive per city to a release in that private repo.
