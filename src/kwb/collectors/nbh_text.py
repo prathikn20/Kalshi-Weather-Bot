@@ -14,6 +14,7 @@ import base64
 import gzip
 import json
 import os
+import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -41,6 +42,14 @@ class Missing(Exception):
 
 class PastEnd(Exception):
     """The range starts after the object's last byte; holds the object's size."""
+
+
+def _actual_size(body):
+    """S3 states the object's size in the body of a 416 reply, not in a header."""
+    found = re.search(rb"<ActualObjectSize>(\d+)</ActualObjectSize>", body)
+    if found is None:
+        raise ValueError(f"HTTP 416 without an object size: {body[:200]!r}")
+    return int(found[1])
 
 
 class NBHCollector:
@@ -74,7 +83,7 @@ class NBHCollector:
                 if error.code == 404:
                     raise Missing(key) from error
                 if error.code == 416:
-                    raise PastEnd(int(error.headers["content-range"].partition("/")[2])) from error
+                    raise PastEnd(_actual_size(error.read())) from error
                 if error.code < 500 or attempt == 5:
                     raise
             except (OSError, HTTPException):

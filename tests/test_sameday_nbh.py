@@ -214,9 +214,9 @@ class Bucket:
         if asked:
             start, end = map(int, asked.removeprefix("bytes=").split("-"))
             if start >= size:
-                past = Message()
-                past["Content-Range"] = f"bytes */{size}"
-                raise HTTPError(request.full_url, 416, "past end", past, BytesIO())
+                # S3's real 416 reply has no Content-Range header, only this XML body.
+                xml = f"<Error><ActualObjectSize>{size}</ActualObjectSize></Error>".encode()
+                raise HTTPError(request.full_url, 416, "past end", Message(), BytesIO(xml))
             end = min(end, size - 1)
             body, status = body[start : end + 1], 206
             headers["Content-Range"] = f"bytes {start}-{end}/{size}"
