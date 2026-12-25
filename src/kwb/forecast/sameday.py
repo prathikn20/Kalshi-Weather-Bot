@@ -11,8 +11,6 @@ from datetime import date, datetime, timedelta
 from math import erfc, floor, inf, isfinite, sqrt
 
 import numpy as np
-from scipy.optimize import minimize
-from scipy.special import ndtr
 
 from kwb.forecast.baselines import NoPrediction
 from kwb.stations import climate_bounds
@@ -177,6 +175,8 @@ class Parameters:
 
 def integer_crps(reached, center, scale, labels):
     """Exact CRPS per case. Both CDFs step only at integers, so the integral is a sum."""
+    from scipy.special import ndtr  # Predictions must work where scipy is absent.
+
     low = floor(min(reached.min(), labels.min(), (center - 8 * scale).min())) - 1
     high = floor(max(reached.max(), labels.max(), (center + 8 * scale).max())) + 2
     k = np.arange(low, high + 1)
@@ -188,6 +188,8 @@ def integer_crps(reached, center, scale, labels):
 
 def fit(candidate: str, cases: Sequence[tuple[Features, int]]) -> Parameters:
     """Minimise mean CRPS for one station. Each candidate frees a different set of numbers."""
+    from scipy.optimize import minimize
+
     if candidate not in CANDIDATES:
         raise ValueError(f"Unknown same-day candidate {candidate!r}")
     if len({row.station for row, _ in cases}) != 1 or len(cases) < MINIMUM_CASES:

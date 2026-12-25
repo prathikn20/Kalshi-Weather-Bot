@@ -1,6 +1,9 @@
 """What a same-day prediction may use, where its probability may sit, and what trains it."""
 
 import json
+import os
+import subprocess
+import sys
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
@@ -32,6 +35,21 @@ DAY = date(2026, 7, 15)
 HORIZON = datetime(2027, 1, 1, tzinfo=UTC)
 LONG_AGO = datetime(2020, 1, 1, tzinfo=UTC)
 PARAMETERS = Parameters(bias=(0.5,) * 12, scale_base=(1.5,) * 3, scale_slope=0.5, bump=0.0)
+
+
+@pytest.fixture(autouse=True)
+def sameday_test_process(request, monkeypatch):
+    """Keep scipy out of the parent process, whose memory the compactor tests measure."""
+    if os.environ.get("KWB_SAMEDAY_TEST_PROCESS") == "1":
+        return
+    result = subprocess.run(
+        [sys.executable, "-m", "pytest", request.node.nodeid, "-q"],
+        env={**os.environ, "KWB_SAMEDAY_TEST_PROCESS": "1"},
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    monkeypatch.setattr(request.node, "obj", lambda **kwargs: None)
 
 
 def report(valid_at, tenths, station="KNYC"):
