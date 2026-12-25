@@ -14,7 +14,7 @@ import pytest
 from pydantic import ValidationError
 
 from kwb.collectors.asos import HEADER, AsosCollector, year_ranges
-from kwb.parse.asos import parse, temperature_tenths_c
+from kwb.parse.asos import is_original, parse, temperature_tenths_c
 from kwb.schemas import Observation
 from kwb.store import Store, StoreError
 
@@ -93,7 +93,7 @@ def test_a_pinned_reader_refuses_reads_past_its_horizon_or_for_another_station(t
 def test_corrected_reports_are_counted_but_never_returned_to_a_model(tmp_path):
     store, report = loaded(tmp_path)
     corrected = [line for line in envelope()["body"].splitlines() if " COR " in line]
-    assert corrected and report["stations"]["KAUS"]["corrections"] == len(corrected)
+    assert corrected and report["stations"]["KAUS"]["not_original"] == len(corrected)
     rows = store.get_observations("KAUS", LATER)
     assert len(rows) == report["stations"]["KAUS"]["reports"] - len(corrected)
     assert not any(" COR " in r.metar for r in rows)
@@ -107,8 +107,17 @@ def test_temperature_comes_only_from_the_tenths_group_in_the_remarks():
     assert temperature_tenths_c("KNYC 172048Z AUTO 01/M01 A3005 RMK AO2") is None
     # The six-hour maximum group covers a window, not a moment, and is never read.
     assert temperature_tenths_c("KNYC 151751Z AUTO 31/19 A2991 RMK AO2 10350 20272") is None
-    with pytest.raises(ValueError, match="repeats"):
-        temperature_tenths_c("KNYC 151751Z RMK AO2 T03060189 T03110189")
+
+
+def test_merged_messages_and_text_filled_in_later_are_not_original_reports():
+    # Real archive rows: two transmissions in one row, and a later GHCNh backfill.
+    merged = (
+        "KMIA 241653Z 11013KT 10SM SCT028 BKN032 27/18 A3022 RMK AO2 SLP232 T02780194 T02670183 $"
+    )
+    late = "METAR LAX 010000Z AUTO 35013KT 18/00 RMK AO2 SLP130 T01780000 IEM_GHCNH"
+    assert temperature_tenths_c(merged) is None and not is_original(merged)
+    assert not is_original(late)
+    assert is_original("KNYC 151851Z AUTO 10SM CLR A2944 RMK AO2 SLPNO T02280056 $")
 
 
 def test_a_report_whose_text_disagrees_with_its_row_is_rejected(tmp_path):

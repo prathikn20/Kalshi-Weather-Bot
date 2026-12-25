@@ -14,9 +14,10 @@ and UTC year per request. `kwb.parse.asos` publishes them for `get_observations`
   report arrived. A report is visible 30 minutes after its valid time.
 - **Temperature comes only from the remarks T group**, in tenths of a degree Celsius.
   Reports without one keep a null temperature. The six-hour maximum group is not read.
-- **Corrected (COR) reports are never returned.** The archive keeps the correction
-  under the original valid time and drops the report it replaced. Using it would
-  assume the corrected value was known on time.
+- **Only original reports are returned.** For a correction (COR), the archive keeps the
+  corrected text under the original valid time and drops the report it replaced. Using
+  it would assume the corrected value was known on time. Two messages merged into one
+  row, and rows the archive filled in later (`IEM_GHCNH`), are excluded for the same reason.
 
 ```sh
 uv run python -m kwb.collectors.asos --raw-root raw/iem_asos

@@ -469,16 +469,17 @@ def validate_climate_revision_types(rows: list[ClimateHigh]) -> None:
 class Observation(Boundary):
     """One METAR with inferred availability; no source records when it arrived.
 
-    A corrected (COR) report keeps the original valid time in the IEM archive, and
-    the report it replaced is gone. When the correction itself became public is
-    unknown, so point-in-time accessors never return it.
+    is_original is false when the archive no longer shows what was first transmitted:
+    a correction (COR) that replaced the first report under the same valid time, two
+    messages merged into one, or text the archive filled in later (IEM_GHCNH). When
+    that text became public is unknown, so point-in-time accessors never return it.
     """
 
     station: Literal["KAUS", "KMDW", "KDEN", "KLAX", "KMIA", "KNYC", "KPHL"]
     valid_at: UTCTimestamp
     available_at: UTCTimestamp
     availability_basis: Literal["metar_valid_plus_30m"]
-    is_correction: bool
+    is_original: bool
     temperature_tenths_c: Annotated[int, Field(ge=-600, le=600)] | None
     metar: Nonempty
     requested_at: UTCTimestamp

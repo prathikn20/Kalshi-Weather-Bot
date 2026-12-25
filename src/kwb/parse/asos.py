@@ -22,31 +22,38 @@ T_GROUP = re.compile(r" T([01])(\d{3})(?:[01]\d{3})?(?=[ =]|$)")
 
 
 def temperature_tenths_c(metar: str) -> int | None:
-    remarks = metar.partition(" RMK ")[2]
-    groups = T_GROUP.findall(" " + remarks)
-    if not groups:
-        return None
+    groups = T_GROUP.findall(" " + metar.partition(" RMK ")[2])
     if len(groups) != 1:
-        raise ValueError("METAR repeats its T group")
+        return None  # Absent, or ambiguous because two messages were merged.
     sign, digits = groups[0]
     return -int(digits) if sign == "1" else int(digits)
 
 
+def is_original(metar: str) -> bool:
+    """False for corrections, merged messages and text the archive filled in later."""
+    tokens = metar.split()
+    return (
+        "COR" not in tokens and "IEM_GHCNH" not in tokens and len(T_GROUP.findall(" " + metar)) <= 1
+    )
+
+
 def parse_row(line: str, station: str, provenance: dict) -> Observation:
     fields = line.split(",", 3)
-    if len(fields) != 4 or fields[0] != station.removeprefix("K"):
+    short = station.removeprefix("K")
+    if len(fields) != 4 or fields[0] != short:
         raise ValueError(f"Unexpected observation row {line!r}")
     valid = datetime.strptime(fields[1], "%Y-%m-%d %H:%M").replace(tzinfo=UTC)
     metar = fields[3].strip()
     tokens = metar.split()
-    if station not in tokens[:3] or valid.strftime("%d%H%MZ") not in tokens[:4]:
+    names = {station, short} if "IEM_GHCNH" in tokens else {station}
+    if not names & set(tokens[:3]) or valid.strftime("%d%H%MZ") not in tokens[:4]:
         raise ValueError(f"METAR identity disagrees with its row: {line!r}")
     return Observation(
         station=station,
         valid_at=valid,
         available_at=valid + AVAILABILITY_DELAY,
         availability_basis="metar_valid_plus_30m",
-        is_correction="COR" in tokens[:5],
+        is_original=is_original(metar),
         temperature_tenths_c=temperature_tenths_c(metar),
         metar=metar,
         **provenance,
@@ -94,10 +101,10 @@ def parse(paths, store: Store) -> dict:
             except (ValueError, KeyError, TypeError) as error:
                 raise StoreError(f"{raw.locator}: {error}") from error
             total = report["stations"].setdefault(
-                station, {"reports": 0, "corrections": 0, "no_t_group": 0, "no_text": []}
+                station, {"reports": 0, "not_original": 0, "no_t_group": 0, "no_text": []}
             )
             total["reports"] += len(rows)
-            total["corrections"] += sum(r.is_correction for r in rows)
+            total["not_original"] += sum(not r.is_original for r in rows)
             total["no_t_group"] += sum(r.temperature_tenths_c is None for r in rows)
             total["no_text"] += rejected
     return report

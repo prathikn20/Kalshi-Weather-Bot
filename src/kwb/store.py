@@ -976,7 +976,7 @@ class Store:
         return manifest
 
     def _observation_rows(self, station: str, as_of: datetime) -> list[Observation]:
-        """All visible reports, corrections included; one row per valid time."""
+        """All visible reports, unoriginal ones included; one row per valid time."""
         files = []
         for entry in self._observation_manifest()["sources"].values():
             relative = Path(entry["file"])
@@ -1032,7 +1032,7 @@ class Store:
                     dtype = pa.timestamp("us", tz="UTC")
                 elif name == "temperature_tenths_c":
                     dtype = pa.int64()
-                elif name == "is_correction":
+                elif name == "is_original":
                     dtype = pa.bool_()
                 fields.append(pa.field(name, dtype, nullable=name == "temperature_tenths_c"))
             table = pa.Table.from_pylist([r.model_dump() for r in rows], schema=pa.schema(fields))
@@ -1058,9 +1058,9 @@ class Store:
         return True
 
     def get_observations(self, station: str, as_of: datetime) -> list[Observation]:
-        """Return visible original reports. Corrections have no known arrival time."""
+        """Return visible original reports; the others have no known arrival time."""
         rows = self._observation_rows(station, aware_utc(as_of))
-        return [r for r in rows if not r.is_correction]
+        return [r for r in rows if r.is_original]
 
     def observation_reader(self, station: str, as_of: datetime):
         """Pin visible reports once; every read reapplies its own cutoff."""
